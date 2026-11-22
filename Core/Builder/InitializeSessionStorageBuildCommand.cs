@@ -1,4 +1,5 @@
 namespace SpaceBattle.Lib;
+
 public sealed class InitializeSessionStorageBuildCommand : ICommand
 {
     private readonly ISessionStorageBuildable _target;

@@ -1,4 +1,5 @@
 namespace SpaceBattle.Lib;
+
 public sealed class PopulateSessionEntitiesBuildCommand : ICommand
 {
     private readonly ISessionEntitiesBuildable _target;

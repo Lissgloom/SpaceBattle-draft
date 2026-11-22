@@ -1,4 +1,5 @@
 namespace SpaceBattle.Lib;
+
 public sealed class CreateSessionScopeBuildCommand : ICommand
 {
     private readonly ISessionScopeBuildable _target;
