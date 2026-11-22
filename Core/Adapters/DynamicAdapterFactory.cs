@@ -6,7 +6,7 @@ public sealed class DynamicAdapterFactory<T> : IAdapterFactory<T> where T : clas
 {
     private readonly IIoc _ioc;
     public DynamicAdapterFactory(IIoc ioc)
-    { ArgumentNullException.ThrowIfNull(ioc); _ioc=ioc; }
+    { ArgumentNullException.ThrowIfNull(ioc); _ioc = ioc; }
 
     static DynamicAdapterFactory()
     {
