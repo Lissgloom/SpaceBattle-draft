@@ -7,7 +7,7 @@ public class RegisterIoCTreeDependenciesCommand : SpaceBattle.Lib.ICommand
 
     public RegisterIoCTreeDependenciesCommand(IDictionary<(string, string), CollisionTree> storage, IIoc ioc)
     {
-        ArgumentNullException.ThrowIfNull(storage); ArgumentNullException.ThrowIfNull(ioc); Ioc=ioc;
+        ArgumentNullException.ThrowIfNull(storage); ArgumentNullException.ThrowIfNull(ioc); Ioc = ioc;
         _storage = storage;
     }
 

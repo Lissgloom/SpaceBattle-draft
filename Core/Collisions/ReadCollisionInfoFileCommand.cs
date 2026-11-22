@@ -4,7 +4,7 @@ namespace SpaceBattle.Lib;
 
 public class ReadCollisionInfoFileCommand : ICommand
 {
-    private static readonly char[] Separators = [',', ' ', '\t', ';'];
+    private readonly char[] Separators = [',', ' ', '\t', ';'];
     private readonly ICollisionFileReadable _context;
 
     public ReadCollisionInfoFileCommand(ICollisionFileReadable context)

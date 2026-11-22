@@ -8,7 +8,7 @@ public class RegisterAuthDependenciesCommand : SpaceBattle.Lib.ICommand
     public RegisterAuthDependenciesCommand(IAuthRepository repository, IIoc ioc)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        ArgumentNullException.ThrowIfNull(ioc); Ioc=ioc;
+        ArgumentNullException.ThrowIfNull(ioc); Ioc = ioc;
         _repository = repository;
     }
 
