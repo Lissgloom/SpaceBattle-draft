@@ -1,4 +1,5 @@
 namespace SpaceBattle.Lib;
+
 public sealed class CheckFuelCommand : ICommand
 {
     private readonly IFuelable _target;
