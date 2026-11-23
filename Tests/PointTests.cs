@@ -6,6 +6,19 @@ namespace SpaceBattle.Tests;
 public class PointTests
 {
     [Fact]
+    public void Indexer_ReturnsCoordinatesFromDefensiveCopy_AndRejectsInvalidIndex()
+    {
+        int[] coordinates = [12, -5];
+        var point = new Point(coordinates);
+        coordinates[0] = 99;
+
+        Assert.Equal(12, point[0]);
+        Assert.Equal(-5, point[1]);
+        Assert.Throws<IndexOutOfRangeException>(() => _ = point[-1]);
+        Assert.Throws<IndexOutOfRangeException>(() => _ = point[2]);
+    }
+
+    [Fact]
     public void Constructor_ShouldThrow_WhenNullOrEmpty()
     {
         Assert.Throws<ArgumentNullException>(() => new Point(null!));
