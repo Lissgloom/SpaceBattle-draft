@@ -13,7 +13,7 @@ public class DynamicAdapterFactoryTests : IocFixture
     [Fact]
     public void Create_ThrowsArgumentNullException_WhenItemIsNull()
     {
-        var factory = new DynamicAdapterFactory<IMoving>(Ioc);
+        var factory = new DynamicAdapterFactory<IMoving>();
         Assert.Throws<ArgumentNullException>(() => factory.Create(null!));
     }
 
@@ -24,12 +24,12 @@ public class DynamicAdapterFactoryTests : IocFixture
         item.SetProperty("Position", new Point(12, 5));
         item.SetProperty("Velocity", new Vector(-4, 1));
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Properties.Position",
             (object[] args) => ((IGameItem)args[0]).GetProperty("Position")).Execute();
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Properties.Position.Set",
             (object[] args) =>
@@ -39,15 +39,15 @@ public class DynamicAdapterFactoryTests : IocFixture
                 return new ActionCommand(() => target.SetProperty("Position", value));
             }).Execute();
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Properties.Velocity",
             (object[] args) => ((IGameItem)args[0]).GetProperty("Velocity")).Execute();
 
-        var factory = new DynamicAdapterFactory<IMoving>(Ioc);
+        var factory = new DynamicAdapterFactory<IMoving>();
         var adapter = factory.Create(item);
 
-        new MoveCommand(adapter).Execute();
+        new AdapterTestMoveCommand(adapter).Execute();
 
         Assert.Equal(new Point(8, 6), item.GetProperty("Position"));
     }
@@ -56,7 +56,7 @@ public class DynamicAdapterFactoryTests : IocFixture
     public void Adapter_PropagatesIoCException_WhenPropertyStrategyMissing()
     {
         var item = new GameItem();
-        var adapter = new DynamicAdapterFactory<IMoving>(Ioc).Create(item);
+        var adapter = new DynamicAdapterFactory<IMoving>().Create(item);
 
         Assert.ThrowsAny<Exception>(() => _ = adapter.Position);
     }
@@ -65,7 +65,7 @@ public class DynamicAdapterFactoryTests : IocFixture
     public void Adapter_ThrowsNotSupportedException_WhenNonPropertyMethodInvoked()
     {
         var item = new GameItem();
-        var adapter = new DynamicAdapterFactory<ITestUnsupportedMethodAdapter>(Ioc).Create(item);
+        var adapter = new DynamicAdapterFactory<ITestUnsupportedMethodAdapter>().Create(item);
 
         Assert.Throws<NotSupportedException>(() => adapter.DoWork());
     }

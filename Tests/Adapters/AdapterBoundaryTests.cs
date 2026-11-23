@@ -19,7 +19,7 @@ public class AdapterBoundaryTests : IocFixture
     [Fact]
     public void FactoryRejectsConcreteClassType()
     {
-        var error = Assert.Throws<TypeInitializationException>(() => new DynamicAdapterFactory<GameItem>(Ioc));
+        var error = Assert.Throws<TypeInitializationException>(() => new DynamicAdapterFactory<GameItem>());
         Assert.IsType<InvalidOperationException>(error.InnerException);
     }
 

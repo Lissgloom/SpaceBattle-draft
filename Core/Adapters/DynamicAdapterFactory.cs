@@ -4,9 +4,6 @@ namespace SpaceBattle.Lib;
 
 public sealed class DynamicAdapterFactory<T> : IAdapterFactory<T> where T : class
 {
-    private readonly IIoc _ioc;
-    public DynamicAdapterFactory(IIoc ioc)
-    { ArgumentNullException.ThrowIfNull(ioc); _ioc = ioc; }
 
     static DynamicAdapterFactory()
     {
@@ -21,7 +18,7 @@ public sealed class DynamicAdapterFactory<T> : IAdapterFactory<T> where T : clas
         ArgumentNullException.ThrowIfNull(item);
 
         var proxy = DispatchProxy.Create<T, IoCAdapterProxy<T>>();
-        ((IoCAdapterProxy<T>)(object)proxy).Initialize(item, _ioc);
+        ((IoCAdapterProxy<T>)(object)proxy).Initialize(item);
         return proxy;
     }
 }
