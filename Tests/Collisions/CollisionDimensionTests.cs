@@ -61,6 +61,15 @@ public class CollisionDimensionTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Generate([new Point(0)], [new Point(0)], new CollisionState([0], [(long)int.MaxValue + 1])));
     }
 
+    [Fact] public void MidpointRoundedToEvenRejectsCandidateAtIntervalBoundary()
+    {
+        // X constrains the only candidate to tick 2 of 4. Y is then 0.5,
+        // which rounds to 0, not the requested odd coordinate 1.
+        var state = new CollisionState([0, 0], [4, 1]);
+        Assert.Empty(Generate([new Point(2, 1)], [new Point(0, 0)], state));
+        Assert.Single(Generate([new Point(2, 0)], [new Point(0, 0)], state));
+    }
+
     [Fact] public void ThreeDimensionalCheckUsesLongDifference()
     {
         var first = new Mock<ICollisionObject>(); var second = new Mock<ICollisionObject>();

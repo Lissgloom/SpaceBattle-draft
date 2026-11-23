@@ -43,7 +43,7 @@ ThreadLocal не распространяется через await. Общая �
 
 ## 6. Проверки
 23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 88; 279/279; 154/156.
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 89; 279/279; 156/156.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
 Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
@@ -57,3 +57,5 @@ Coverage/TestResults удаляются сразу после чтения XML. 
 Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
 MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
 атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+
+MidpointRoundedToEvenRejectsCandidateAtIntervalBoundary: tick 2/4, Round(ToEven) переводит 0.5 в 0, не в 1. Закрыты ветви несовпадения координат и matches=false (CreateCollisionInfoCommand, строки 71 и 73). Покрытие 100% / 100%.
