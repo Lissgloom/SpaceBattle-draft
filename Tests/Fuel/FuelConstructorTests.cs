@@ -3,7 +3,7 @@ using Moq;
 using Xunit;
 namespace SpaceBattle.Tests;
 
-public class ConstructorTests
+public class FuelConstructorTests
 {
     [Fact] public void CheckFuelCommandRejectsNull() => Assert.Throws<ArgumentNullException>(() => new CheckFuelCommand(null!));
     [Fact] public void BurnFuelCommandRejectsNull() => Assert.Throws<ArgumentNullException>(() => new BurnFuelCommand(null!));
