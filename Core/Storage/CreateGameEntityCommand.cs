@@ -12,11 +12,13 @@ public class CreateGameEntityCommand : ICommand
 
     public void Execute()
     {
-        if (string.IsNullOrWhiteSpace(_context.EntityId))
-        {
-            _context.EntityId = Guid.NewGuid().ToString();
-        }
-
-        _context.Repository.Save(_context.EntityId, _context.Entity);
+        var repository = _context.Repository;
+        var entity = _context.Entity;
+        var id = _context.EntityId;
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(entity);
+        if (string.IsNullOrWhiteSpace(id)) id = Guid.NewGuid().ToString();
+        repository.Save(id, entity);
+        _context.EntityId = id;
     }
 }

@@ -1,121 +1,62 @@
-# storage: устройство модуля и архитектурный аудит
+# storage
 
-Проверено 23 ноября 2026 года по локальному исходному коммиту `51f46458eb97ace6fafa3d06c26f74c3c3042ade`.
-Сверка с `dev`: все файлы кроме этого документа имеют статус **A**, база не изменена.
-Это независимая ветка, не доказательство совместной сборки всех 13 модулей.
-Пути ниже — от корня репозитория `C:\Users\Lissy\Desktop\ООАиП черновик\SpaceBattle-draft`.
+## 1. Назначение
+Хранение IGameItem по ID.
 
-## 1. Суть модуля (простыми словами)
+## 2. Добавленные файлы
+- Core/Storage/CreateGameEntityCommand.cs
+- Core/Storage/DeleteGameEntityCommand.cs
+- Core/Storage/IGameEntityCreate.cs
+- Core/Storage/IGameEntityDelete.cs
+- Core/Storage/IGameEntityReader.cs
+- Core/Storage/IGameEntityRemover.cs
+- Core/Storage/IGameEntityWriter.cs
+- Core/Storage/IGameRepository.cs
+- Core/Storage/InMemoryGameRepository.cs
+- Core/Storage/RegisterStorageDependenciesCommand.cs
+- Tests/Storage/CreateGameEntityCommandTests.cs
+- Tests/Storage/DeleteGameEntityCommandTests.cs
+- Tests/Storage/InMemoryGameRepositoryTests.cs
+- Tests/Storage/StorageArchitectureTests.cs
+- Tests/Storage/StorageLifetimeTests.cs
+- Tests/Storage/StorageRegistrationTests.cs
+- docs/storage.md
 
-Экземплярное хранение IGameItem по строковым идентификаторам; отдельно есть таблица деревьев столкновений, а не инвентарь или транзакционный склад.
+## 3. Публичные типы модуля
+CreateGameEntityCommand, DeleteGameEntityCommand, IGameEntityCreate, IGameEntityDelete, IGameEntityReader, IGameEntityRemover, IGameEntityWriter, IGameRepository, InMemoryGameRepository, RegisterStorageDependenciesCommand.
 
-## 2. Файлы и ключевые сущности
+## 4. Выполнение и решения аудита
+Reader/Writer/Remover разделены. ConcurrentDictionary защищает индекс, не свойства IGameItem. Регистратор вызывает Game.Repository.Factory один раз и сохраняет экземпляр в Scope. Регистрировать внутри каждой игры. Collision-код полностью удалён. Create: валидация, Save, публикация ID; падающий setter ID не откатывает Save.
 
-Полный перечень добавленных C#-файлов относительно dev (базовые Core/Tests не дублируются в списке):
+## 5. IoC и Scope
+Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
+определяют контекст разрешения, а не транзакции, синхронизацию или автоматический lifetime.
+IoC-тесты используют IocFixture: независимый корень, восстановление прежнего Scope.
+ThreadLocal не распространяется через await. Общая инфраструктурная readonly ThreadLocal-ссылка
+разрешена; общего mutable Singleton-реестра игры нет.
+Литералы ключей и зависимостей в исходниках:
+- `Adapters.GameEntityCreate`
+- `Adapters.GameEntityDelete`
+- `Game.Entity.Add`
+- `Game.Entity.Get`
+- `Game.Entity.Remove`
+- `Game.Repository`
+- `Game.Repository.Factory`
+- `IoC.Register`
 
-- `Core/Collisions/CollisionTree.cs` — `CollisionTree`.
-- `Core/Collisions/ICollisionStorageEntry.cs` — `ICollisionStorageEntry`.
-- `Core/Storage/AddToStorageCommand.cs` — `AddToStorageCommand`.
-- `Core/Storage/CreateGameEntityCommand.cs` — `CreateGameEntityCommand`.
-- `Core/Storage/DeleteGameEntityCommand.cs` — `DeleteGameEntityCommand`.
-- `Core/Storage/ICollisionTreeCreatable.cs` — `ICollisionTreeCreatable`.
-- `Core/Storage/IGameEntityCreate.cs` — `IGameEntityCreate`.
-- `Core/Storage/IGameEntityDelete.cs` — `IGameEntityDelete`.
-- `Core/Storage/IGameRepository.cs` — `IGameRepository`.
-- `Core/Storage/InMemoryGameRepository.cs` — `InMemoryGameRepository`.
-- `Core/Storage/RegisterStorageDependenciesCommand.cs` — `RegisterStorageDependenciesCommand`.
-- `Tests/Storage/ArchitectureContractTests.cs` — `ArchitectureContractTests`.
-- `Tests/Storage/CollisionTreeCoverageTests.cs` — `CollisionTreeTests`.
-- `Tests/Storage/CreateGameEntityCommandTests.cs` — `CreateGameEntityCommandTests`.
-- `Tests/Storage/DeleteGameEntityCommandTests.cs` — `DeleteGameEntityCommandTests`.
-- `Tests/Storage/InMemoryGameRepositoryTests.cs` — `InMemoryGameRepositoryTests`.
-- `Tests/Storage/StorageRegistrationTests.cs` — `StorageRegistrationTests`.
+## 6. Проверки
+23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 74; 178/178; 86/86.
+Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
+Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
+Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
+невалидные входы, ошибки зависимостей и добавленные граничные/конкурентные случаи.
 
-Общее из dev: ICommand/IGameItem/IIoc, GameItem, экземплярный Ioc, Scope,
-InSeparateScopeCommand, MacroCommand и математические примитивы в Core/Primitives.
-База тоже прочитана при аудите; её исходники одинаковы во всех проверенных ветках.
-
-## 3. Как работает (поток выполнения)
-
-RegisterStorageDependenciesCommand регистрирует Game.Repository через Game.Repository.Factory, Game.Entity.Get, Game.Entity.Add через Adapters.GameEntityCreate, Game.Entity.Remove через Adapters.GameEntityDelete. CreateGameEntityCommand генерирует Guid при пустом ID и вызывает Save; DeleteGameEntityCommand вызывает Remove. AddToStorageCommand записывает CollisionTree по двум порядкам пары форм.
-
-Регистрации выполняет внешний композиционный корень в нужном Scope. Ioc хранит
-ThreadLocal<Scope> в поле экземпляра. Scope наследует регистрации родителя, но не
-превращает возвращаемые объекты в scoped-single-instance автоматически: время жизни
-задаёт сама стратегия. InSeparateScopeCommand восстанавливает предыдущий Scope в finally.
-ThreadLocal не переносит игровой Scope через await и не блокирует общие объекты.
-
-## 4. Тесты и проверки
-
-InMemoryGameRepositoryTests покрывает сохранение, удаление, отсутствие ID и аргументы. CreateGameEntityCommandTests — генерацию/сохранение ID и ошибку Save; DeleteGameEntityCommandTests — Remove и исключение. StorageRegistrationTests.StorageRegistersFactoriesAndUsesScopedRepository возвращает один заранее созданный repository. CollisionTreeTests проверяет уровни поиска и дубликаты.
-
-### Навигация по тестам
-
-- `Tests/Storage/ArchitectureContractTests.cs`: `CreateGameEntityCommandHasOneInterfaceConstructorAndRejectsNull`, `DeleteGameEntityCommandHasOneInterfaceConstructorAndRejectsNull`, `AddToStorageCommandHasOneInterfaceConstructorAndRejectsNull`, `ProductionAssemblyHasNoGlobalMutableFieldsOrConcreteEntities`.
-- `Tests/Storage/CollisionTreeCoverageTests.cs`: `Constructor_ShouldThrow_WhenStatesIsNull`, `Constructor_WithRelativeStates_AddsAllStatesCorrectly`, `Add_ExistingStatePathWithDifferentFinalElement_AppendsSuccessfully`, `Contains_ReturnsFalse_ForEveryLevelOfMissingData`, `Add_DuplicateState_RemainsPresent`.
-- `Tests/Storage/CreateGameEntityCommandTests.cs`: `Constructor_ShouldThrow_WhenContextIsNull`, `Execute_ShouldGenerateId_WhenIdIsMissing`, `Execute_ShouldNotOverwriteId_WhenIdAlreadyExists`, `Execute_ShouldPropagateException_WhenRepositoryThrows`.
-- `Tests/Storage/DeleteGameEntityCommandTests.cs`: `Constructor_ShouldThrow_WhenContextIsNull`, `Execute_ShouldCallRemoveOnRepository`, `Execute_ShouldPropagateException_WhenRepositoryThrows`.
-- `Tests/Storage/InMemoryGameRepositoryTests.cs`: `Save_ShouldStoreEntity_WhenValid`, `Save_ShouldThrowArgumentException_WhenIdIsEmptyOrWhitespace`, `Save_ShouldThrowArgumentNullException_WhenIdOrEntityIsNull`, `Retrieve_ShouldThrowKeyNotFoundException_WhenIdNotFound`, `Remove_ShouldRemoveEntity_WhenIdExists`.
-- `Tests/Storage/StorageRegistrationTests.cs`: `StorageRegistersFactoriesAndUsesScopedRepository`, `CollisionStorageStoresBothKeys`.
-
-IoC-тесты владеют экземпляром IocFixture (контейнер и дочерний Scope на экземпляр теста,
-Dispose восстанавливает Scope и освобождает контейнер). Остальные тесты используют
-локальные объекты/Moq и не нуждаются в искусственном Scope. Статические helpers создают
-локальные данные, общих изменяемых тестовых полей не обнаружено. Зависимостей исходников
-Tests от .git/coverage-six, жёстких пользовательских путей и порядка запуска не найдено.
-
-Выполнено из корня репозитория:
-
-```shell
-dotnet build SpaceBattle.sln -c Release -warnaserror
-dotnet test Tests/SpaceBattle.Tests.csproj -c Release --no-build
-```
-
-Локально Windows, SDK 10.0.300: сборка без предупреждений/ошибок; тесты
-**82/82**, не выполнено: 0.
-TRX и логи находятся локально в .git/architecture-audit, в коммит не включены.
-Coverage заново не измерялся. CI/PR и Linux-runner в этом аудите не проверялись.
-
-## 5. Проверка по «Отче наш» и нюансы
-
-### Проверенные инварианты
-
-- **OCP:** git diff --name-status dev даёт только A вне этого документа; Core/Tests/CI
-  базы не изменены, старых копий базовых типов по альтернативным путям внутри ветки нет.
-  Повторы типов МЕЖДУ независимыми ветками перечислены ниже и требуют отдельной интеграции.
-- **SRP/ISP/DIP:** нет конкретных игровых классов Ship/Asteroid/Bullet/Bag/Backpack;
-  команды используют роли. Предметные строки в тестах — примеры данных, не классы.
-  Конкретные инфраструктурные зависимости и спорные границы интерфейсов отмечены ниже.
-- **Состояние:** нет Singleton, static ServiceLocator, пользовательских mutable static
-  словарей/счётчиков. Чистые static-методы, const и неизменяемые примитивы допустимы.
-  Архитектурный reflection-тест фильтрует compiler-generated types и не является
-  полноценным доказательством: выполнен и ручной просмотр исходников.
-- **Команды:** игровые команды имеют суффикс Command, реализуют void Execute(),
-  принимают один интерфейс с проверкой null и не вызывают Resolve напрямую в Execute.
-  Базовые ActionCommand/EmptyCommand/MacroCommand — инфраструктура композиции;
-  регистраторы, фабрики, адаптеры, scope-обёртки и тестовые helpers — не игровые команды.
-  Разрешённый Resolve в адаптере не делает игровую команду service locator.
-- **Изоляция:** собственный контейнер/Scope либо локальные объекты; нет общих локальных
-  файлов и глобального состояния. Пройденные тесты не доказывают транзакционность и
-  конкурентную безопасность или отсутствие всех возможных межмодульных конфликтов.
-
-### Конкретные замечания и условия стыковки
-
-Основные командные инварианты соблюдены. RegisterStorageDependenciesCommand — инфраструктура. Game.Repository.Factory обязана возвращать ОДИН экземпляр на игровой Scope: new repository на каждый вызов потеряет данные между Resolve. InMemoryGameRepository.Save перезаписывает ID, хранит ссылки, Dictionary не потокобезопасен. CreateGameEntityCommand сам выбирает ID (спорное SRP/недетерминизм); при отказе Save созданный ID уже записан. IGameRepository шире потребности каждой CRUD-команды (ISP). ICollisionStorageEntry/ICollisionTreeCreatable зависят от конкретного CollisionTree (DIP). Обратная пара форм получает то же дерево без инверсии относительных координат: симметрия данных должна быть доказана, тест проверяет только ссылки. Повторы типов storage/collisions/auth/game-builder требуют интеграционного решения.
-
-Замечания зафиксированы, но исходники намеренно не исправлялись: этот этап меняет только
-документ. Независимые build/test не заменяют интеграционные тесты общего namespace,
-IoC-ключей, времени жизни объектов и отказов между несколькими изменениями состояния.
-
-### ????? ?????? ?????????????? ?????? ??????
-
-?? ???? 13 ?????? ???? Tests/<??????>/ArchitectureContractTests.cs ?????????
-???? ? ??? ?? SpaceBattle.Tests.ArchitectureContractTests. ? fuel/combat/game-builder
-????? ??????????? SpaceBattle.Tests.ConstructorTests; ? storage/collisions/auth ?
-CollisionTreeTests (? storage ???? Tests/Storage/CollisionTreeCoverageTests.cs).
-?????? ????? ?? ??????? namespace. ??? ?????????? ????????? ?????? ????? ?????????
-?????????? ????? ? ???????; ??????? ????????????? ????? ????? ?? ????????. ???????
-(????? ????? ????? ????? ??????????, ?????????? ?????/namespace ?????? ???? ?????
-?????????? ?????????? ? ????????? ?????????????? ???????) ??????????? ??? ???????
-??????, ? ?? ??????? ???????????? ????? ? ???? ??????. ??????????? ?? ???? ?????
-????? ????????????, ?? ?????????? ??????????? ?????? ???????????? ??? diff.
+## 7. Отче наш и будущая стыковка
+Игровые команды: один узкий интерфейс, null guard, void Execute, без прямого Resolve.
+Регистрации/адаптеры/фабрики/scope-команды — отдельная инфраструктура.
+Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
+имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
+Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
+MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
+атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.

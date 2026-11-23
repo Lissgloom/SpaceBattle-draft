@@ -2,6 +2,6 @@ namespace SpaceBattle.Lib;
 
 public interface IGameEntityDelete
 {
-    IGameRepository Repository { get; }
+    IGameEntityRemover Repository { get; }
     string EntityId { get; }
 }

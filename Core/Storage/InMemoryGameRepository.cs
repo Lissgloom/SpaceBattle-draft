@@ -2,7 +2,7 @@ namespace SpaceBattle.Lib;
 
 public class InMemoryGameRepository : IGameRepository
 {
-    private readonly Dictionary<string, IGameItem> _items = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IGameItem> _items = new();
 
     public void Save(string entityId, IGameItem entity)
     {
@@ -15,7 +15,7 @@ public class InMemoryGameRepository : IGameRepository
     public void Remove(string entityId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
-        _items.Remove(entityId);
+        _items.TryRemove(entityId, out _);
     }
 
     public IGameItem Retrieve(string entityId)

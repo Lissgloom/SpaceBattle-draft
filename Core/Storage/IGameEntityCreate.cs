@@ -2,7 +2,7 @@ namespace SpaceBattle.Lib;
 
 public interface IGameEntityCreate
 {
-    IGameRepository Repository { get; }
+    IGameEntityWriter Repository { get; }
     string EntityId { get; set; }
     IGameItem Entity { get; }
 }
