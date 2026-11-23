@@ -31,9 +31,26 @@ jobs:
         run: dotnet build SpaceBattle.sln --configuration Release --no-restore
 
       - name: Test with coverage
+        id: tests
         run: dotnet test SpaceBattle.sln --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults
 
+      - name: Verify coverage files
+        id: coverage
+        if: ${{ always() && !cancelled() && steps.tests.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          reports=(./TestResults/**/coverage.cobertura.xml)
+          if (( ${#reports[@]} == 0 )); then
+            echo "::error::No Cobertura reports found under ./TestResults. Check the test step."
+            exit 1
+          fi
+          printf 'Coverage file: %s\n' "${reports[@]}"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
       - name: Code Coverage Report
+        id: coverage_summary
+        if: ${{ always() && !cancelled() && steps.coverage.outputs.available == 'true' }}
         uses: irongut/CodeCoverageSummary@v1.3.0
         with:
           filename: ./TestResults/**/coverage.cobertura.xml
@@ -42,8 +59,25 @@ jobs:
           output: both
           thresholds: '70 90'
 
+      - name: Verify and publish coverage job summary
+        id: coverage_markdown
+        if: ${{ always() && !cancelled() && steps.coverage_summary.outcome == 'success' }}
+        shell: bash
+        run: |
+          if [[ ! -s code-coverage-results.md ]]; then
+            echo "::error::CodeCoverageSummary did not generate code-coverage-results.md."
+            exit 1
+          fi
+          cat code-coverage-results.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Add Coverage PR Comment
-        if: github.event_name == 'pull_request'
+        if: ${{ always() && !cancelled() && steps.coverage_markdown.outcome == 'success' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
         uses: marocchino/sticky-pull-request-comment@v2
         with:
+          number: ${{ github.event.pull_request.number }}
           path: code-coverage-results.md
+          skip_unchanged: true
+
+      - name: Explain read-only PR token
+        if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
+        run: echo "::warning::PR comments are unavailable with the read-only token for fork/Dependabot PRs. Coverage is published in the job summary."
