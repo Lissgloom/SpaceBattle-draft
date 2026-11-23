@@ -16,7 +16,7 @@ public class RulesSchemaTests
 
     private static IDisposable Arrange()
     {
-        var scope = IoC.NewScope();
+        var scope = new IocFixture();
         new RulesSchemaModule().Register();
         return scope;
     }
@@ -211,7 +211,7 @@ public class RulesSchemaTests
     public void NewRuleSource_ExtendsSchema_WithoutChangingExistingCode()
     {
         // OCP: новое правило = новый источник + регистрация; парсер и каталог не менялись.
-        using var scope = IoC.NewScope();
+        using var scope = new IocFixture();
         new RulesSchemaModule(new ProjectileRulesSource(), new ShieldRulesSource()).Register();
 
         var withShield = Parse(Valid + "\nShieldPoints = 50");
@@ -226,10 +226,10 @@ public class RulesSchemaTests
     [Fact]
     public void Schemas_AreIsolatedBetweenScopes()
     {
-        using var outer = IoC.NewScope();
+        using var outer = new IocFixture();
         new RulesSchemaModule().Register();
 
-        using (var inner = IoC.NewScope())
+        using (var inner = new IocFixture())
         {
             new RulesSchemaModule(new ProjectileRulesSource(), new ShieldRulesSource()).Register();
             Assert.True(Parse(Valid + "\nShieldPoints = 1").IsSuccess);
@@ -241,7 +241,7 @@ public class RulesSchemaTests
     [Fact]
     public void Resolve_BeforeModuleRegistered_Throws()
     {
-        using var scope = IoC.NewScope();
+        using var scope = new IocFixture();
         Assert.Throws<KeyNotFoundException>(() => Parse(Valid));
     }
 

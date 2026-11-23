@@ -8,7 +8,7 @@ public sealed class KnownRulesValidator : IRuleValidator
 {
     private readonly IRuleCatalog _catalog;
 
-    public KnownRulesValidator(IRuleCatalog catalog) => _catalog = catalog;
+    public KnownRulesValidator(IRuleCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
     public ValidationResult Validate(RuleSet ruleSet)
     {

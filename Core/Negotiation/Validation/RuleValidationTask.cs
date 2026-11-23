@@ -11,7 +11,7 @@ public sealed class RuleValidationTask : IRuleValidationTask
     public RuleValidationTask(RuleSet? ruleSet, IRuleValidator validator)
     {
         RuleSet = ruleSet;
-        Validator = validator;
+        Validator = validator ?? throw new ArgumentNullException(nameof(validator));
     }
 
     public void SetResult(ValidationResult result) => Result = result;

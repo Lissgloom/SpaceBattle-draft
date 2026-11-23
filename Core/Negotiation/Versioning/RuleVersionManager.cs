@@ -16,8 +16,7 @@ namespace SpaceBattle.Lib.Negotiation.Versioning
 
         public void UpdateSchema(RuleSet newSchema)
         {
-            _currentVersion = new RuleVersion(newSchema);
-            _currentVersion.IncrementVersion();
+            _currentVersion = new RuleVersion(newSchema, checked(_currentVersion.Version + 1));
         }
 
         public void ConfirmCurrent()

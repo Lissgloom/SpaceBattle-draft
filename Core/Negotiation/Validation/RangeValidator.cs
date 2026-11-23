@@ -10,7 +10,7 @@ public sealed class RangeValidator : IRuleValidator
 {
     private readonly IRuleCatalog _catalog;
 
-    public RangeValidator(IRuleCatalog catalog) => _catalog = catalog;
+    public RangeValidator(IRuleCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
     public ValidationResult Validate(RuleSet ruleSet)
     {

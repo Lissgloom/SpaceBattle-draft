@@ -1,10 +1,9 @@
 namespace SpaceBattle.Lib.Negotiation.Versioning
 {
-    public interface IRuleVersionManager
+    public interface IRuleVersionManager : IRuleConfirmation
     {
         RuleVersion Current { get; }
         void UpdateSchema(Schema.RuleSet newSchema);
-        void ConfirmCurrent();
     }
 }
 

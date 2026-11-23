@@ -16,11 +16,16 @@ public sealed class ParseAndValidateTask : IRuleParseTask, IRuleValidationTask
     public ParseAndValidateTask(string? text, IRuleTextParser parser, IRuleValidator validator)
     {
         Text = text;
-        Parser = parser;
-        Validator = validator;
+        Parser = parser ?? throw new ArgumentNullException(nameof(parser));
+        Validator = validator ?? throw new ArgumentNullException(nameof(validator));
     }
 
-    public void SetResult(ParseResult result) => _parse = result;
+    public void SetResult(ParseResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        _parse = result;
+        _validation = null;
+    }
 
     public void SetResult(ValidationResult result) => _validation = result;
 

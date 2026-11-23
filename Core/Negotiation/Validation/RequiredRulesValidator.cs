@@ -7,7 +7,7 @@ public sealed class RequiredRulesValidator : IRuleValidator
 {
     private readonly IRuleCatalog _catalog;
 
-    public RequiredRulesValidator(IRuleCatalog catalog) => _catalog = catalog;
+    public RequiredRulesValidator(IRuleCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
     public ValidationResult Validate(RuleSet ruleSet)
     {

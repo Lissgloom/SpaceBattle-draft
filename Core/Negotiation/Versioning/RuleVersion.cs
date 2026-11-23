@@ -6,16 +6,19 @@ namespace SpaceBattle.Lib.Negotiation.Versioning
         public bool IsConfirmed { get; private set; } = false;
         public Schema.RuleSet Schema { get; }
 
-        public RuleVersion(Schema.RuleSet schema)
+        public RuleVersion(Schema.RuleSet schema, int version = 1)
         {
+            ArgumentNullException.ThrowIfNull(schema);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
             Schema = schema;
+            Version = version;
         }
 
         public void Confirm() => IsConfirmed = true;
         
         public void IncrementVersion()
         {
-            Version++;
+            Version = checked(Version + 1);
             IsConfirmed = false; // Сброс подтверждения при изменении
         }
     }

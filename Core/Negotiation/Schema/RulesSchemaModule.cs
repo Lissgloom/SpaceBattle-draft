@@ -22,18 +22,18 @@ public sealed class RulesSchemaModule : IRulesModule
     {
         var catalog = new RuleCatalog(CurrentSchemaVersion, _sources);
 
-        IoC.Register("Rules.Catalog", _ => catalog);
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.Catalog", _ => catalog).Execute();
 
-        IoC.Register("Rules.Parser", _ =>
-            new RuleTextParser(IoC.Resolve<IRuleCatalog>("Rules.Catalog")));
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.Parser", _ =>
+            new RuleTextParser(IoC.Resolve<IRuleCatalog>("Rules.Catalog"))).Execute();
 
-        IoC.Register("Rules.Parse", args =>
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.Parse", args =>
         {
             var text = args.Length > 0 ? args[0] as string : null;
             var task = new RuleParseTask(text, IoC.Resolve<IRuleTextParser>("Rules.Parser"));
             new ParseRulesCommand(task).Execute();
             return task.Result!;
-        });
+        }).Execute();
     }
 }
 

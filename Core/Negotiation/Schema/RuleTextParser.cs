@@ -10,7 +10,7 @@ public sealed class RuleTextParser : IRuleTextParser
 {
     private readonly IRuleCatalog _catalog;
 
-    public RuleTextParser(IRuleCatalog catalog) => _catalog = catalog;
+    public RuleTextParser(IRuleCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
     public ParseResult Parse(string? text)
     {

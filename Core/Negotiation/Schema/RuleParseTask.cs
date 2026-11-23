@@ -9,7 +9,7 @@ public sealed class RuleParseTask : IRuleParseTask
     public RuleParseTask(string? text, IRuleTextParser parser)
     {
         Text = text;
-        Parser = parser;
+        Parser = parser ?? throw new ArgumentNullException(nameof(parser));
     }
 
     public void SetResult(ParseResult result) => Result = result;

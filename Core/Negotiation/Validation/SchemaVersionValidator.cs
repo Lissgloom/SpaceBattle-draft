@@ -7,7 +7,7 @@ public sealed class SchemaVersionValidator : IRuleValidator
 {
     private readonly IRuleCatalog _catalog;
 
-    public SchemaVersionValidator(IRuleCatalog catalog) => _catalog = catalog;
+    public SchemaVersionValidator(IRuleCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
     public ValidationResult Validate(RuleSet ruleSet) =>
         ruleSet.SchemaVersion == _catalog.SchemaVersion

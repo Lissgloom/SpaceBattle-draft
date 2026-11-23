@@ -37,7 +37,7 @@ namespace SpaceBattle.Tests.Negotiation
         [Fact]
         public void Module_RegistersManagerInIoC()
         {
-            using (IoC.NewScope())
+            using (new IocFixture())
             {
                 new RuleVersioningModule().Register();
                 var schema = new RuleSetBuilder().Build(1);
@@ -62,16 +62,19 @@ namespace SpaceBattle.Tests.Negotiation
                 [Fact]
         public void RuleVersioningModule_ConfirmCommand_CanBeResolvedAndExecuted()
         {
-            using var scope = IoC.NewScope();
+            using var scope = new IocFixture();
             var module = new RuleVersioningModule();
             module.Register();
 
             var schema = new RuleSetBuilder().Build(1);
 
+            var manager = IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", schema);
             var confirmCmd = IoC.Resolve<ICommand>("Rules.Versioning.Confirm", schema);
             Assert.NotNull(confirmCmd);
 
+            Assert.False(manager.Current.IsConfirmed);
             confirmCmd.Execute();
+            Assert.True(manager.Current.IsConfirmed);
         }
     } 
 }

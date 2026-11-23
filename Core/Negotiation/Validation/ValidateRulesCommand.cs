@@ -7,7 +7,7 @@ public sealed class ValidateRulesCommand : ICommand
 {
     private readonly IRuleValidationTask _task;
 
-    public ValidateRulesCommand(IRuleValidationTask task) => _task = task;
+    public ValidateRulesCommand(IRuleValidationTask task) => _task = task ?? throw new ArgumentNullException(nameof(task));
 
     public void Execute()
     {

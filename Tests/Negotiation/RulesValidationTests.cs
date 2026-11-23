@@ -13,7 +13,7 @@ public class RulesValidationTests
 {
     private static IDisposable Arrange(params IRuleValidatorSource[] extra)
     {
-        var scope = IoC.NewScope();
+        var scope = new IocFixture();
         new RulesSchemaModule().Register();
         if (extra.Length == 0)
             new RulesValidationModule().Register();
@@ -200,18 +200,20 @@ public class RulesValidationTests
     [Fact]
     public void Validate_BeforeModulesRegistered_Throws()
     {
-        using var scope = IoC.NewScope();
+        using var scope = new IocFixture();
         Assert.Throws<KeyNotFoundException>(() => Validate(Make()));
     }
 
     [Fact]
     public void Validators_AreIsolatedBetweenScopes()
     {
-        using var outer = IoC.NewScope();
+        using var outer = new IocFixture();
         new RulesSchemaModule().Register();
+        var parent = IoC.Resolve<Scope>("Scopes.Current");
 
-        using (var inner = IoC.NewScope())
+        using (var inner = new IocFixture())
         {
+            IoC.Resolve<ICommand>("Scopes.Current.Set", IoC.Resolve<Scope>("Scopes.New", parent)).Execute();
             new RulesValidationModule().Register();
             Assert.True(Validate(Make()).IsValid);
         }

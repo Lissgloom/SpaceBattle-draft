@@ -22,21 +22,21 @@ public sealed class RulesValidationModule : IRulesModule
 
     public void Register()
     {
-        IoC.Register("Rules.Validator", _ =>
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.Validator", _ =>
         {
             var catalog = IoC.Resolve<IRuleCatalog>("Rules.Catalog");
             return new CompositeRuleValidator(_sources.SelectMany(s => s.Create(catalog)));
-        });
+        }).Execute();
 
-        IoC.Register("Rules.Validate", args =>
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.Validate", args =>
         {
             var ruleSet = args.Length > 0 ? args[0] as RuleSet : null;
             var task = new RuleValidationTask(ruleSet, IoC.Resolve<IRuleValidator>("Rules.Validator"));
             new ValidateRulesCommand(task).Execute();
             return task.Result!;
-        });
+        }).Execute();
 
-        IoC.Register("Rules.ParseAndValidate", args =>
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.ParseAndValidate", args =>
         {
             var text = args.Length > 0 ? args[0] as string : null;
             var task = new ParseAndValidateTask(
@@ -51,7 +51,7 @@ public sealed class RulesValidationModule : IRulesModule
             }).Execute();
 
             return task.Outcome;
-        });
+        }).Execute();
     }
 }
 
