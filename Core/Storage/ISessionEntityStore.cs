@@ -1,6 +1,6 @@
 namespace SpaceBattle.Lib;
 
-public interface IGameRepository
+public interface ISessionEntityStore
 {
     void Save(string entityId, IGameItem entity);
     void Remove(string entityId);

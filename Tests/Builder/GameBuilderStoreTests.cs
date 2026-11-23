@@ -3,12 +3,12 @@ using Xunit;
 
 namespace SpaceBattle.Tests;
 
-public class RepositoryCoverageTests
+public class GameBuilderStoreTests
 {
     [Fact]
     public void RemoveDeletesOnlySelectedEntityAndMissingIdIsNoOp()
     {
-        var repository = new InMemoryGameRepository();
+        var repository = new InMemorySessionEntityStore();
         var retained = new GameItem();
         repository.Save("remove", new GameItem());
         repository.Save("retain", retained);
@@ -23,7 +23,7 @@ public class RepositoryCoverageTests
     [InlineData(" ")]
     public void RemoveRejectsInvalidIdWithoutChangingRepository(string id)
     {
-        var repository = new InMemoryGameRepository();
+        var repository = new InMemorySessionEntityStore();
         var item = new GameItem();
         repository.Save("id", item);
         Assert.Throws<ArgumentException>(() => repository.Remove(id));

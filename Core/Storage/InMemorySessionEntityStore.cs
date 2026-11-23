@@ -1,6 +1,6 @@
 namespace SpaceBattle.Lib;
 
-public class InMemoryGameRepository : IGameRepository
+public class InMemorySessionEntityStore : ISessionEntityStore
 {
     private readonly Dictionary<string, IGameItem> _items = new();
 

@@ -8,7 +8,7 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
 {
     public CommandDrivenGameSessionBuilderTests()
     {
-        new RegisterIoCDependencyGameSessionBuilderCommand(Ioc).Execute();
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
     }
 
     [Fact]
@@ -17,11 +17,11 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
         var queueMock = new Mock<ICommandContainer>().Object;
         var receiverMock = new Mock<ICommandReceiver>().Object;
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Game.Session.CreateCommandQueue",
             (object[] _) => queueMock).Execute();
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Game.Session.WrapReceiver",
             (object[] _) => receiverMock).Execute();
@@ -46,11 +46,11 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
             },
             FrameLimit: 16);
 
-        var outerScope = Ioc.Resolve<object>("IoC.Scope.Current");
-        var builder = Ioc.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
+        var outerScope = IoC.Resolve<object>("Scopes.Current");
+        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
         var session = builder.Build(blueprint);
 
-        Assert.Same(outerScope, Ioc.Resolve<object>("IoC.Scope.Current"));
+        Assert.Same(outerScope, IoC.Resolve<object>("Scopes.Current"));
         Assert.NotSame(outerScope, session.Scope);
         Assert.Same(queueMock, session.CommandQueue);
 
@@ -61,14 +61,14 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
         new InSeparateScopeCommand(
             new AssertInScopeCommand(() =>
             {
-                Assert.Equal("match-42", Ioc.Resolve<string>("Game.Session.Id"));
-                Assert.Equal(16, Ioc.Resolve<int>("Engine.Loop.FrameLimit"));
-                Assert.Same(ship, Ioc.Resolve<IGameItem>("Game.Entity.Get", "ship-1"));
+                Assert.Equal("match-42", IoC.Resolve<string>("Game.Session.Id"));
+                Assert.Equal(16, IoC.Resolve<int>("Engine.Loop.FrameLimit"));
+                Assert.Same(ship, IoC.Resolve<IGameItem>("GameBuilder.Entity.Get", "ship-1"));
                 Assert.Equal(
                     ["Commands.CheckFuel", "Commands.BurnFuel", "Commands.Move"],
-                    Ioc.Resolve<string[]>("Specs.MoveWithFuel"));
+                    IoC.Resolve<string[]>("Specs.MoveWithFuel"));
             }),
-            session.Scope, Ioc).Execute();
+            session.Scope).Execute();
     }
 
     [Fact]
@@ -77,8 +77,8 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
         var queueMock = new Mock<ICommandContainer>().Object;
         var receiverMock = new Mock<ICommandReceiver>().Object;
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", (object[] _) => queueMock).Execute();
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Game.Session.WrapReceiver", (object[] _) => receiverMock).Execute();
+        IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", (object[] _) => queueMock).Execute();
+        IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Game.Session.WrapReceiver", (object[] _) => receiverMock).Execute();
 
         var blueprint = new GameSessionBlueprint(
             SessionId: "match-dup",
@@ -90,7 +90,7 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
             MacroSpecs: new Dictionary<string, string[]>(),
             FrameLimit: 10);
 
-        var builder = Ioc.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
+        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
 
         Assert.Throws<InvalidOperationException>(() => builder.Build(blueprint));
     }
@@ -98,7 +98,7 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
     [Fact]
     public void Build_ThrowsArgumentNullException_WhenBlueprintIsNull()
     {
-        var builder = new CommandDrivenGameSessionBuilder(Ioc);
+        var builder = new CommandDrivenGameSessionBuilder();
         Assert.Throws<ArgumentNullException>(() => builder.Build(null!));
     }
 
