@@ -3,7 +3,7 @@ using Moq;
 using Xunit;
 namespace SpaceBattle.Tests;
 
-public class ArchitectureContractTests
+public class MessagingArchitectureTests
 {
 
     [Fact]
