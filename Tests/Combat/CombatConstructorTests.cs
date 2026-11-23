@@ -3,7 +3,7 @@ using Moq;
 using Xunit;
 namespace SpaceBattle.Tests;
 
-public class ConstructorTests
+public class CombatConstructorTests
 {
     [Fact] public void ApplyDamageCommandRejectsNull() => Assert.Throws<ArgumentNullException>(() => new ApplyDamageCommand(null!));
     [Fact] public void DisableEntityCommandRejectsNull() => Assert.Throws<ArgumentNullException>(() => new DisableEntityCommand(null!));

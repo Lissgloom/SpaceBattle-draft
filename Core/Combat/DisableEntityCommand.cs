@@ -2,7 +2,7 @@ namespace SpaceBattle.Lib;
 
 public sealed class DisableEntityCommand : ICommand
 {
-    private readonly IDamageable _target;
-    public DisableEntityCommand(IDamageable target) { ArgumentNullException.ThrowIfNull(target); _target = target; }
-    public void Execute() { if (_target.Health < 0) throw new ArgumentOutOfRangeException("Health"); if (_target.Health == 0) _target.IsActive = false; }
+    private readonly IEntityDisableContext _target;
+    public DisableEntityCommand(IEntityDisableContext target) { ArgumentNullException.ThrowIfNull(target); _target = target; }
+    public void Execute() { var health = _target.Health; if (health < 0) throw new ArgumentOutOfRangeException("Health"); if (health == 0) _target.IsActive = false; }
 }
