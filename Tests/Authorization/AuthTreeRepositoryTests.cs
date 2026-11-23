@@ -30,10 +30,26 @@ public class AuthTreeRepositoryTests
         Assert.False(repo.CheckPermission("1", "10", "Move"));
 
         repo.RemovePermission("1", "10", "Shoot");
-        Assert.False(tree["1"].ContainsKey("10"));
+        Assert.False(repo.CheckPermission("1", "10", "Shoot"));
+        Assert.True(repo.CheckPermission("1", "20", "Move"));
 
         repo.RemovePermission("1", "20", "Move");
         Assert.Empty(tree);
+        Assert.False(repo.CheckPermission("1", "20", "Move"));
+    }
+
+    [Fact]
+    public void ConstructorMakesDeepCopyOfIncomingRights()
+    {
+        var actions = new HashSet<string> { "Move" };
+        var objects = new Dictionary<string, HashSet<string>> { ["item"] = actions };
+        var tree = new Dictionary<string, IDictionary<string, HashSet<string>>> { ["user"] = objects };
+        var repository = new AuthTreeRepository(tree);
+        actions.Clear(); objects.Clear(); tree.Clear();
+        Assert.True(repository.CheckPermission("user", "item", "Move"));
+        repository.AddPermission("user", "item", "Shoot");
+        Assert.Empty(tree);
+        Assert.Empty(actions);
     }
 
     [Fact]

@@ -12,7 +12,10 @@ public class AuthTreeRepository : IAuthRepository
     public AuthTreeRepository(IDictionary<string, IDictionary<string, HashSet<string>>> tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
-        _tree = tree;
+        _tree = tree.ToDictionary(
+            entry => entry.Key,
+            entry => (IDictionary<string, HashSet<string>>)entry.Value.ToDictionary(
+                item => item.Key, item => new HashSet<string>(item.Value)));
     }
 
     public bool CheckPermission(string subjectId, string objectId, string action)

@@ -9,7 +9,7 @@ public class RegisterAuthDependenciesCommandTests : IocFixture
     [Fact]
     public void Constructor_ShouldThrow_WhenRepositoryIsNull()
     {
-        Assert.Throws<ArgumentNullException>(() => new RegisterAuthDependenciesCommand(null!, Ioc));
+        Assert.Throws<ArgumentNullException>(() => new RegisterAuthDependenciesCommand(null!));
     }
 
     [Fact]
@@ -18,24 +18,17 @@ public class RegisterAuthDependenciesCommandTests : IocFixture
         var repoMock = new Mock<IAuthRepository>();
         repoMock.Setup(r => r.CheckPermission("1", "10", "Move")).Returns(false);
 
-        var ctxMock = new Mock<IAuthorizable>();
-        ctxMock.SetupGet(c => c.Repository).Returns(repoMock.Object);
-        ctxMock.SetupGet(c => c.SubjectId).Returns("1");
-        ctxMock.SetupGet(c => c.ObjectId).Returns("10");
-        ctxMock.SetupGet(c => c.Action).Returns("Move");
+        var ctx = new AuthTestContext(repoMock.Object, "1", "10", "Move");
+        foreach (var key in new[] { "Adapters.IPermissionCheckContext", "Adapters.IPermissionAddContext", "Adapters.IPermissionRemoveContext" })
+            IoC.Resolve<ICommand>("IoC.Register", key, _ => ctx).Execute();
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
-            "Adapters.IAuthorizable",
-            (object[] _) => ctxMock.Object).Execute();
+        new RegisterAuthDependenciesCommand(repoMock.Object).Execute();
 
-        new RegisterAuthDependenciesCommand(repoMock.Object, Ioc).Execute();
+        Assert.Same(repoMock.Object, IoC.Resolve<IAuthRepository>("Authorization.Repository"));
 
-        Assert.Same(repoMock.Object, Ioc.Resolve<IAuthRepository>("Authorization.Repository"));
-
-        var checkCmd = Ioc.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check", "1", "10", "Move");
-        var addCmd = Ioc.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Add", "1", "10", "Move");
-        var removeCmd = Ioc.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Remove", "1", "10", "Move");
+        var checkCmd = IoC.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check", "1", "10", "Move");
+        var addCmd = IoC.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Add", "1", "10", "Move");
+        var removeCmd = IoC.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Remove", "1", "10", "Move");
 
         Assert.IsType<CheckPermissionCommand>(checkCmd);
         Assert.IsType<AddPermissionCommand>(addCmd);
@@ -47,9 +40,9 @@ public class RegisterAuthDependenciesCommandTests : IocFixture
     public void ResolvedStrategy_ShouldThrow_WhenArgsMissingOrAdapterUnregistered()
     {
         var repoMock = new Mock<IAuthRepository>();
-        new RegisterAuthDependenciesCommand(repoMock.Object, Ioc).Execute();
+        new RegisterAuthDependenciesCommand(repoMock.Object).Execute();
 
-        Assert.Throws<ArgumentException>(() => Ioc.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check"));
-        Assert.ThrowsAny<Exception>(() => Ioc.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check", "1"));
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check"));
+        Assert.ThrowsAny<Exception>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check", "1"));
     }
 }

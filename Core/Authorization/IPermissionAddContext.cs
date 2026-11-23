@@ -1,8 +1,7 @@
 namespace SpaceBattle.Lib;
-
-public interface IAuthorizable
+public interface IPermissionAddContext
 {
-    IAuthRepository Repository { get; }
+    IPermissionAddRepository Repository { get; }
     string SubjectId { get; }
     string ObjectId { get; }
     string Action { get; }

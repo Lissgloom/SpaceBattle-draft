@@ -2,9 +2,9 @@ namespace SpaceBattle.Lib;
 
 public class CheckPermissionCommand : ICommand
 {
-    private readonly IAuthorizable _context;
+    private readonly IPermissionCheckContext _context;
 
-    public CheckPermissionCommand(IAuthorizable context)
+    public CheckPermissionCommand(IPermissionCheckContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
