@@ -8,11 +8,11 @@ public class RegisterDependencyCommandInjectableCommandTests : IocFixture
     [Fact]
     public void Execute_RegistersResolvableCommandInjectableTypes()
     {
-        new RegisterDependencyCommandInjectableCommand(Ioc).Execute();
+        new RegisterDependencyCommandInjectableCommand().Execute();
 
-        var asCommand = Ioc.Resolve<SpaceBattle.Lib.ICommand>("Commands.CommandInjectable");
-        var asInjectable = Ioc.Resolve<ICommandInjectable>("Commands.CommandInjectable");
-        var asConcrete = Ioc.Resolve<CommandInjectableCommand>("Commands.CommandInjectable");
+        var asCommand = IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.CommandInjectable");
+        var asInjectable = IoC.Resolve<ICommandInjectable>("Commands.CommandInjectable");
+        var asConcrete = IoC.Resolve<CommandInjectableCommand>("Commands.CommandInjectable");
 
         Assert.IsType<CommandInjectableCommand>(asCommand);
         Assert.IsType<CommandInjectableCommand>(asInjectable);
@@ -22,10 +22,10 @@ public class RegisterDependencyCommandInjectableCommandTests : IocFixture
     [Fact]
     public void ResolvedStrategy_ReturnsDistinctInstanceEachTime()
     {
-        new RegisterDependencyCommandInjectableCommand(Ioc).Execute();
+        new RegisterDependencyCommandInjectableCommand().Execute();
 
-        var first = Ioc.Resolve<CommandInjectableCommand>("Commands.CommandInjectable");
-        var second = Ioc.Resolve<CommandInjectableCommand>("Commands.CommandInjectable");
+        var first = IoC.Resolve<CommandInjectableCommand>("Commands.CommandInjectable");
+        var second = IoC.Resolve<CommandInjectableCommand>("Commands.CommandInjectable");
 
         Assert.NotSame(first, second);
     }

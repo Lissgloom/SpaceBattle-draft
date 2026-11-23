@@ -7,16 +7,17 @@ public class CommandInjectableCommand : ICommand, ICommandInjectable
     public void Inject(ICommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        _command = command;
+        Interlocked.Exchange(ref _command, command);
     }
 
     public void Execute()
     {
-        if (_command is null)
+        var command = Volatile.Read(ref _command);
+        if (command is null)
         {
             throw new InvalidOperationException("Command was not injected.");
         }
 
-        _command.Execute();
+        command.Execute();
     }
 }

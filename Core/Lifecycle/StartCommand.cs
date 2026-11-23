@@ -23,7 +23,7 @@ public class StartCommand : ICommand
         ArgumentNullException.ThrowIfNull(receiver);
 
         injectable.Inject(repeatable);
-        _startable.ActiveCommand = injectable;
         receiver.Receive(queued);
+        _startable.ActiveCommand = injectable;
     }
 }

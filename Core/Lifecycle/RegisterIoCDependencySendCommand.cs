@@ -2,11 +2,9 @@ namespace SpaceBattle.Lib;
 
 public class RegisterIoCDependencySendCommand : SpaceBattle.Lib.ICommand
 {
-    private readonly IIoc Ioc;
-    public RegisterIoCDependencySendCommand(IIoc ioc) { ArgumentNullException.ThrowIfNull(ioc); Ioc = ioc; }
     public void Execute()
     {
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Commands.Send",
             (object[] args) =>
@@ -16,7 +14,7 @@ public class RegisterIoCDependencySendCommand : SpaceBattle.Lib.ICommand
                     throw new ArgumentException("Expected non-null target object as first argument.");
                 }
 
-                var sendable = Ioc.Resolve<ISendable>("Adapters.ISendable", args);
+                var sendable = IoC.Resolve<ISendable>("Adapters.ISendable", args);
                 return new SendCommand(sendable);
             }).Execute();
     }
