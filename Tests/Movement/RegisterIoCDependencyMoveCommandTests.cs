@@ -14,14 +14,14 @@ public class RegisterIoCDependencyMoveCommandTests : IocFixture
         mockMoving.SetupProperty(m => m.Position, new Point(1, 2));
         mockMoving.SetupGet(m => m.Velocity).Returns(new Vector(3, 4));
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Adapters.IMoving",
             (object[] _) => mockMoving.Object).Execute();
 
-        new RegisterIoCDependencyMoveCommand(Ioc).Execute();
+        new RegisterIoCDependencyMoveCommand().Execute();
 
-        var moveCmd = Ioc.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", item);
+        var moveCmd = IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", item);
 
         Assert.IsType<MoveCommand>(moveCmd);
         moveCmd.Execute();
@@ -31,18 +31,18 @@ public class RegisterIoCDependencyMoveCommandTests : IocFixture
     [Fact]
     public void ResolvedStrategy_ShouldThrow_WhenArgsMissingOrNull()
     {
-        new RegisterIoCDependencyMoveCommand(Ioc).Execute();
+        new RegisterIoCDependencyMoveCommand().Execute();
 
-        Assert.Throws<ArgumentException>(() => Ioc.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move"));
-        Assert.Throws<ArgumentException>(() => Ioc.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", (object)null!));
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move"));
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", (object)null!));
     }
 
     [Fact]
     public void ResolvedStrategy_ShouldThrow_WhenAdapterNotRegistered()
     {
-        new RegisterIoCDependencyMoveCommand(Ioc).Execute();
+        new RegisterIoCDependencyMoveCommand().Execute();
 
         Assert.ThrowsAny<Exception>(
-            () => Ioc.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", new Mock<IGameItem>().Object));
+            () => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", new Mock<IGameItem>().Object));
     }
 }

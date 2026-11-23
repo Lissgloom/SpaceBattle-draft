@@ -8,7 +8,7 @@ public class RegisterIoCDependencyMacroMoveRotateCommandTests : IocFixture
 {
     public RegisterIoCDependencyMacroMoveRotateCommandTests()
     {
-        new RegisterIoCDependencyMacroCommand(Ioc).Execute();
+        new RegisterIoCDependencyMacroCommand().Execute();
     }
 
     [Fact]
@@ -17,18 +17,18 @@ public class RegisterIoCDependencyMacroMoveRotateCommandTests : IocFixture
         var item = new Mock<IGameItem>().Object;
         var moveCmdMock = new Mock<SpaceBattle.Lib.ICommand>();
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Specs.Move",
             (object[] _) => new[] { "Commands.Move" }).Execute();
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Commands.Move",
             (object[] _) => moveCmdMock.Object).Execute();
 
-        new RegisterIoCDependencyMacroMoveRotateCommand(Ioc).Execute();
+        new RegisterIoCDependencyMacroMoveRotateCommand().Execute();
 
-        var macro = Ioc.Resolve<SpaceBattle.Lib.ICommand>("Macro.Move", item);
+        var macro = IoC.Resolve<SpaceBattle.Lib.ICommand>("Macro.Move", item);
         macro.Execute();
 
         Assert.IsType<MacroCommand>(macro);
@@ -41,18 +41,18 @@ public class RegisterIoCDependencyMacroMoveRotateCommandTests : IocFixture
         var item = new Mock<IGameItem>().Object;
         var rotateCmdMock = new Mock<SpaceBattle.Lib.ICommand>();
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Specs.Rotate",
             (object[] _) => new[] { "Commands.Rotate" }).Execute();
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>(
+        IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Commands.Rotate",
             (object[] _) => rotateCmdMock.Object).Execute();
 
-        new RegisterIoCDependencyMacroMoveRotateCommand(Ioc).Execute();
+        new RegisterIoCDependencyMacroMoveRotateCommand().Execute();
 
-        var macro = Ioc.Resolve<SpaceBattle.Lib.ICommand>("Macro.Rotate", item);
+        var macro = IoC.Resolve<SpaceBattle.Lib.ICommand>("Macro.Rotate", item);
         macro.Execute();
 
         Assert.IsType<MacroCommand>(macro);
@@ -62,9 +62,9 @@ public class RegisterIoCDependencyMacroMoveRotateCommandTests : IocFixture
     [Fact]
     public void MacroMove_ShouldThrow_WhenSpecNotRegistered()
     {
-        new RegisterIoCDependencyMacroMoveRotateCommand(Ioc).Execute();
+        new RegisterIoCDependencyMacroMoveRotateCommand().Execute();
 
         Assert.ThrowsAny<Exception>(
-            () => Ioc.Resolve<SpaceBattle.Lib.ICommand>("Macro.Move", new Mock<IGameItem>().Object));
+            () => IoC.Resolve<SpaceBattle.Lib.ICommand>("Macro.Move", new Mock<IGameItem>().Object));
     }
 }

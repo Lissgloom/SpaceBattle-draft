@@ -3,17 +3,12 @@ using Moq;
 using Xunit;
 namespace SpaceBattle.Tests;
 
-public class ArchitectureContractTests
+public class MoveArchitectureTests
 {
     [Fact]
     public void MoveCommandHasOneInterfaceConstructorAndRejectsNull()
     {
-        var type = typeof(MoveCommand);
-        Assert.True(typeof(ICommand).IsAssignableFrom(type));
-        var constructor = Assert.Single(type.GetConstructors());
-        Assert.True(Assert.Single(constructor.GetParameters()).ParameterType.IsInterface);
-        var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => constructor.Invoke([null]));
-        Assert.IsType<ArgumentNullException>(error.InnerException);
+        ArchitectureContractAssert.GameCommand<MoveCommand>();
     }
     [Fact]
     public void ProductionAssemblyHasNoGlobalMutableFieldsOrConcreteEntities()
