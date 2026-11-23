@@ -3,13 +3,12 @@ public sealed class InSeparateScopeCommand : ICommand
 {
     private readonly ICommand _command;
     private readonly object _scope;
-    private readonly IIoc _ioc;
-    public InSeparateScopeCommand(ICommand command, object scope, IIoc ioc)
-    { ArgumentNullException.ThrowIfNull(command); ArgumentNullException.ThrowIfNull(scope); ArgumentNullException.ThrowIfNull(ioc); _command = command; _scope = scope; _ioc = ioc; }
+    public InSeparateScopeCommand(ICommand command, object scope)
+    { ArgumentNullException.ThrowIfNull(command); ArgumentNullException.ThrowIfNull(scope); _command = command; _scope = scope; }
     public void Execute()
     {
-        var previous = _ioc.Resolve<object>("IoC.Scope.Current");
-        _ioc.Resolve<ICommand>("IoC.Scope.Current.Set", _scope).Execute();
-        try { _command.Execute(); } finally { _ioc.Resolve<ICommand>("IoC.Scope.Current.Set", previous).Execute(); }
+        var previous = IoC.Resolve<object>("Scopes.Current");
+        IoC.Resolve<ICommand>("Scopes.Current.Set", _scope).Execute();
+        try { _command.Execute(); } finally { IoC.Resolve<ICommand>("Scopes.Current.Set", previous).Execute(); }
     }
 }

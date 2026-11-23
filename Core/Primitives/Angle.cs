@@ -12,7 +12,7 @@ public sealed class Angle : IEquatable<Angle>
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(denominator);
 
         Denominator = denominator;
-        Numerator = (numerator % denominator + denominator) % denominator;
+        Numerator = (int)(((long)numerator % denominator + denominator) % denominator);
     }
 
     public static Angle operator +(Angle a, Angle b)
@@ -26,7 +26,7 @@ public sealed class Angle : IEquatable<Angle>
                 $"Cannot add angles with different denominators ({a.Denominator} and {b.Denominator}).");
         }
 
-        return new Angle(a.Numerator + b.Numerator, a.Denominator);
+        return new Angle((int)(((long)a.Numerator + b.Numerator) % a.Denominator), a.Denominator);
     }
 
     public static implicit operator double(Angle a)

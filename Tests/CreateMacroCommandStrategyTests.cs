@@ -8,7 +8,7 @@ public class CreateMacroCommandStrategyTests : IocFixture
 {
     public CreateMacroCommandStrategyTests()
     {
-        new RegisterIoCDependencyMacroCommand(Ioc).Execute();
+        new RegisterIoCDependencyMacroCommand().Execute();
     }
 
     [Theory]
@@ -16,22 +16,22 @@ public class CreateMacroCommandStrategyTests : IocFixture
     [InlineData("   ")]
     public void Constructor_ShouldThrow_WhenSpecIsEmptyOrWhitespace(string spec)
     {
-        Assert.Throws<ArgumentException>(() => new CreateMacroCommandStrategy(spec, Ioc));
+        Assert.Throws<ArgumentException>(() => new CreateMacroCommandStrategy(spec));
     }
 
     [Fact]
     public void Constructor_ShouldThrow_WhenSpecIsNull()
     {
-        Assert.Throws<ArgumentNullException>(() => new CreateMacroCommandStrategy(null!, Ioc));
+        Assert.Throws<ArgumentNullException>(() => new CreateMacroCommandStrategy(null!));
     }
 
     [Fact]
     public void Resolve_ReturnsMacroCommand_WhenSpecIsEmpty()
     {
         var target = new Mock<IGameItem>().Object;
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Specs.Test", (object[] _) => Array.Empty<string>()).Execute();
+        IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Specs.Test", (object[] _) => Array.Empty<string>()).Execute();
 
-        var strategy = new CreateMacroCommandStrategy("Specs.Test", Ioc);
+        var strategy = new CreateMacroCommandStrategy("Specs.Test");
         var macro = strategy.Resolve(target);
 
         Assert.IsType<MacroCommand>(macro);
@@ -47,11 +47,11 @@ public class CreateMacroCommandStrategyTests : IocFixture
         cmd1.Setup(c => c.Execute()).Callback(() => order.Add("C1"));
         cmd2.Setup(c => c.Execute()).Callback(() => order.Add("C2"));
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Specs.Test", (object[] _) => new[] { "C1", "C2" }).Execute();
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "C1", (object[] _) => cmd1.Object).Execute();
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "C2", (object[] _) => cmd2.Object).Execute();
+        IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Specs.Test", (object[] _) => new[] { "C1", "C2" }).Execute();
+        IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "C1", (object[] _) => cmd1.Object).Execute();
+        IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "C2", (object[] _) => cmd2.Object).Execute();
 
-        var strategy = new CreateMacroCommandStrategy("Specs.Test", Ioc);
+        var strategy = new CreateMacroCommandStrategy("Specs.Test");
         strategy.Resolve(target).Execute();
 
         Assert.Equal(["C1", "C2"], order);
@@ -60,7 +60,7 @@ public class CreateMacroCommandStrategyTests : IocFixture
     [Fact]
     public void Resolve_ShouldThrow_WhenArgsMissingOrTargetNull()
     {
-        var strategy = new CreateMacroCommandStrategy("Specs.Test", Ioc);
+        var strategy = new CreateMacroCommandStrategy("Specs.Test");
 
         Assert.Throws<ArgumentException>(() => strategy.Resolve());
         Assert.Throws<ArgumentException>(() => strategy.Resolve((object)null!));
@@ -71,9 +71,9 @@ public class CreateMacroCommandStrategyTests : IocFixture
     {
         var target = new Mock<IGameItem>().Object;
 
-        Assert.ThrowsAny<Exception>(() => new CreateMacroCommandStrategy("Specs.Missing", Ioc).Resolve(target));
+        Assert.ThrowsAny<Exception>(() => new CreateMacroCommandStrategy("Specs.Missing").Resolve(target));
 
-        Ioc.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Specs.Broken", (object[] _) => new[] { "Commands.Unknown" }).Execute();
-        Assert.ThrowsAny<Exception>(() => new CreateMacroCommandStrategy("Specs.Broken", Ioc).Resolve(target));
+        IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Specs.Broken", (object[] _) => new[] { "Commands.Unknown" }).Execute();
+        Assert.ThrowsAny<Exception>(() => new CreateMacroCommandStrategy("Specs.Broken").Resolve(target));
     }
 }
