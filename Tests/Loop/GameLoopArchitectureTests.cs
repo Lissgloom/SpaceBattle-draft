@@ -3,17 +3,12 @@ using Moq;
 using Xunit;
 namespace SpaceBattle.Tests;
 
-public class ArchitectureContractTests
+public class GameLoopArchitectureTests
 {
     [Fact]
     public void GameLoopCommandHasOneInterfaceConstructorAndRejectsNull()
     {
-        var type = typeof(GameLoopCommand);
-        Assert.True(typeof(ICommand).IsAssignableFrom(type));
-        var constructor = Assert.Single(type.GetConstructors());
-        Assert.True(Assert.Single(constructor.GetParameters()).ParameterType.IsInterface);
-        var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => constructor.Invoke([null]));
-        Assert.IsType<ArgumentNullException>(error.InnerException);
+        ArchitectureContractAssert.GameCommand<GameLoopCommand>();
     }
     [Fact]
     public void ProductionAssemblyHasNoGlobalMutableFieldsOrConcreteEntities()

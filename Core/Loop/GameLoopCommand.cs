@@ -12,20 +12,23 @@ public class GameLoopCommand : ICommand
 
     public void Execute()
     {
-        while (_loop.CanProceed())
+        while (true)
         {
-            var nextCmd = _loop.FetchNext();
-            ArgumentNullException.ThrowIfNull(nextCmd);
-
+            ICommand? next = null;
             try
             {
-                nextCmd.Execute();
+                if (!_loop.CanProceed()) return;
+                next = _loop.FetchNext();
+                ArgumentNullException.ThrowIfNull(next);
+                next.Execute();
             }
             catch (Exception ex)
             {
-                var errorHandler = _loop.HandleError(nextCmd, ex);
-                ArgumentNullException.ThrowIfNull(errorHandler);
-                errorHandler.Execute();
+                var handler = _loop.HandleError(next, ex);
+                ArgumentNullException.ThrowIfNull(handler);
+                handler.Execute();
+                // A failing predicate/fetch must not spin forever without consuming work.
+                if (next is null) return;
             }
         }
     }
