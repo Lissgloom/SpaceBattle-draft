@@ -18,12 +18,11 @@ public class CollisionDataGenerationTests
         var ctx = new Mock<ICollisionInfoCreatable>();
         ctx.SetupGet(c => c.FirstPoints).Returns(first);
         ctx.SetupGet(c => c.SecondPoints).Returns(second);
-        ctx.SetupGet(c => c.RelativeXs).Returns(rXs);
-        ctx.SetupGet(c => c.RelativeYs).Returns(rYs);
-        ctx.SetupGet(c => c.RelativeVxs).Returns(rVxs);
-        ctx.SetupGet(c => c.RelativeVys).Returns(rVys);
-        ctx.SetupSet(c => c.RelativeStates = It.IsAny<IEnumerable<(int, int, int, int)>>())
-            .Callback(onSet);
+        ctx.SetupGet(c => c.Candidates).Returns(
+            from x in rXs from y in rYs from vx in rVxs from vy in rVys
+            select new CollisionState([x, y], [vx, vy]));
+        ctx.SetupSet(c => c.RelativeStates = It.IsAny<IReadOnlyCollection<CollisionState>>())
+            .Callback<IReadOnlyCollection<CollisionState>>(states => onSet(states.Select(s => ((int)s.Position(0), (int)s.Position(1), (int)s.Velocity(0), (int)s.Velocity(1)))));
         return ctx;
     }
 

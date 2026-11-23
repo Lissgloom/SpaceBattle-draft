@@ -3,7 +3,7 @@ using Xunit;
 
 namespace SpaceBattle.Tests;
 
-public class CollisionTreeTests
+public class CollisionsTreeTests
 {
     [Fact]
     public void Constructor_ShouldThrow_WhenStatesIsNull()

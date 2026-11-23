@@ -20,7 +20,7 @@ public class ReadCollisionInfoFileCommand : ICommand
 
         _context.Quads = File.ReadAllLines(filePath)
             .Select(line => line.Split(Separators, StringSplitOptions.RemoveEmptyEntries))
-            .Where(parts => parts.Length == 4)
+            .Select(parts => parts.Length == 4 ? parts : throw new FormatException("Expected exactly four fields."))
             .Select(parts => (
                 int.Parse(parts[0], CultureInfo.InvariantCulture),
                 int.Parse(parts[1], CultureInfo.InvariantCulture),
