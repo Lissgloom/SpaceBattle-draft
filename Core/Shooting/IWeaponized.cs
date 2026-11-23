@@ -2,7 +2,6 @@ namespace SpaceBattle.Lib;
 
 public interface IWeaponized
 {
-    Point Position { set; }
-    Vector Velocity { set; }
-    Angle Direction { set; }
+    /// <summary>Apply the validated initial state as one operation; failure must not publish partial state.</summary>
+    void Initialize(Point position, Vector velocity, Angle direction);
 }

@@ -17,8 +17,12 @@ public class FireCommand : ICommand
         var direction = _shootable.Direction;
         var projectile = _shootable.Projectile;
 
-        projectile.Position = position;
-        projectile.Velocity = velocity;
-        projectile.Direction = direction;
+        ArgumentNullException.ThrowIfNull(position);
+        ArgumentNullException.ThrowIfNull(velocity);
+        ArgumentNullException.ThrowIfNull(direction);
+        ArgumentNullException.ThrowIfNull(projectile);
+        if (position.Dimension != velocity.Dimension)
+            throw new ArgumentException("Position and velocity dimensions must match.");
+        projectile.Initialize(position, velocity, direction);
     }
 }

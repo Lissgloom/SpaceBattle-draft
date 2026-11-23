@@ -29,9 +29,7 @@ public class FireCommandTests
         var command = new FireCommand(shooter.Object);
         command.Execute();
 
-        projectile.VerifySet(p => p.Position = pos, Times.Once);
-        projectile.VerifySet(p => p.Velocity = vel, Times.Once);
-        projectile.VerifySet(p => p.Direction = dir, Times.Once);
+        projectile.Verify(p => p.Initialize(pos, vel, dir), Times.Once);
     }
 
     [Fact]
@@ -45,7 +43,7 @@ public class FireCommandTests
         var command = new FireCommand(shooter.Object);
 
         Assert.ThrowsAny<Exception>(() => command.Execute());
-        projectile.VerifySet(p => p.Position = It.IsAny<Point>(), Times.Never);
+        projectile.Verify(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>()), Times.Never);
     }
 
     [Fact]
@@ -60,7 +58,7 @@ public class FireCommandTests
         var command = new FireCommand(shooter.Object);
 
         Assert.ThrowsAny<Exception>(() => command.Execute());
-        projectile.VerifySet(p => p.Position = It.IsAny<Point>(), Times.Never);
+        projectile.Verify(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>()), Times.Never);
     }
 
     [Fact]
@@ -76,7 +74,7 @@ public class FireCommandTests
         var command = new FireCommand(shooter.Object);
 
         Assert.ThrowsAny<Exception>(() => command.Execute());
-        projectile.VerifySet(p => p.Position = It.IsAny<Point>(), Times.Never);
+        projectile.Verify(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>()), Times.Never);
     }
 
     [Fact]
@@ -97,7 +95,7 @@ public class FireCommandTests
     public void Execute_ShouldThrow_WhenProjectilePropertyCannotBeSet()
     {
         var projectile = new Mock<IWeaponized>();
-        projectile.SetupSet(p => p.Position = It.IsAny<Point>()).Throws<Exception>();
+        projectile.Setup(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>())).Throws<Exception>();
 
         var shooter = new Mock<IShootable>();
         shooter.SetupGet(s => s.Position).Returns(new Point(1, 1));
