@@ -17,12 +17,10 @@ public sealed class KnownRulesValidator : IRuleValidator
         {
             if (!_catalog.TryFind(kv.Key, out var definition) || definition is null)
                 errors.Add($"Unknown rule '{kv.Key}'");
-            else if (definition.Kind != kv.Value.Kind)
+            else if (kv.Value.Codec is null || definition.Kind != kv.Value.Kind || definition.ValueCodec.TypeId != kv.Value.Codec.TypeId)
                 errors.Add($"Rule '{kv.Key}' has kind {kv.Value.Kind}, expected {definition.Kind}");
         }
 
         return errors.Count == 0 ? ValidationResult.Valid : ValidationResult.Failed(errors);
     }
 }
-
-

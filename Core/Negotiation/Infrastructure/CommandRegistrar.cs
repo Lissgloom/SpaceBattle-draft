@@ -1,27 +1,31 @@
-using System;
-using System.Linq;
 using System.Reflection;
-using SpaceBattle.Lib;
-using SpaceBattle.Lib.Negotiation.Infrastructure;
-
-namespace SpaceBattle.Lib.Negotiation
+namespace SpaceBattle.Lib.Negotiation;
+public static class CommandRegistrar
 {
-    public static class CommandRegistrar
+    public static void RegisterCommands(Assembly assembly)
     {
-        public static void RegisterCommands(Assembly assembly)
+        ArgumentNullException.ThrowIfNull(assembly);
+        RegisterTypes(assembly.GetTypes().Where(t => t.Namespace == typeof(Schema.ParseRulesCommand).Namespace ||
+            t.Namespace == typeof(Validation.ValidateRulesCommand).Namespace || t.Namespace == typeof(Versioning.ConfirmRulesCommand).Namespace));
+    }
+    public static void RegisterTypes(IEnumerable<Type> types)
+    {
+        ArgumentNullException.ThrowIfNull(types);
+        var registrations = new Dictionary<string, ConstructorInfo>(StringComparer.Ordinal);
+        foreach (var type in types.Where(t => t.Name.EndsWith("Command", StringComparison.Ordinal)))
         {
-            ArgumentNullException.ThrowIfNull(assembly);
-            var commandTypes = assembly.GetTypes().Where(t => t.Namespace == typeof(Schema.ParseRulesCommand).Namespace || t.Namespace == typeof(Validation.ValidateRulesCommand).Namespace || t.Namespace == typeof(Versioning.ConfirmRulesCommand).Namespace)
-                .Where(t => t.IsClass && !t.IsAbstract 
-                    && typeof(ICommand).IsAssignableFrom(t)
-                    && t.Name.EndsWith("Command"));
-
-            foreach (var type in commandTypes)
-            {
-                var key = "Rules.Commands." + type.Name[..^"Command".Length];
-                IoC.Resolve<ICommand>("IoC.Register", key, args => Activator.CreateInstance(type, args)!).Execute();
-            }
+            if (!type.IsClass || type.IsAbstract || !typeof(ICommand).IsAssignableFrom(type))
+                throw new ArgumentException("Expected a concrete ICommand.");
+            var constructors = type.GetConstructors();
+            if (constructors.Length != 1) throw new ArgumentException("Expected one public constructor.");
+            var parameters = constructors[0].GetParameters();
+            if (parameters.Length != 1 || !parameters[0].ParameterType.IsInterface)
+                throw new ArgumentException("Expected one interface parameter.");
+            var key = "Rules.Commands." + type.Name[..^"Command".Length];
+            if (!registrations.TryAdd(key, constructors[0])) throw new ArgumentException("Ambiguous command key: " + key);
         }
+        // Validate the entire batch before publishing any registration.
+        foreach (var (key, constructor) in registrations)
+            IoC.Resolve<ICommand>("IoC.Register", key, args => constructor.Invoke(args)).Execute();
     }
 }
-

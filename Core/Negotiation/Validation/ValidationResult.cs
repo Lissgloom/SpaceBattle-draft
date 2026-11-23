@@ -14,7 +14,5 @@ public sealed class ValidationResult
 
     public static ValidationResult Valid { get; } = new(Array.Empty<string>());
 
-    public static ValidationResult Failed(IEnumerable<string> errors) => new(errors.ToList());
+    public static ValidationResult Failed(IEnumerable<string> errors) => new(errors.ToList().AsReadOnly());
 }
-
-

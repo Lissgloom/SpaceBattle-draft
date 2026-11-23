@@ -4,7 +4,6 @@ public enum RuleKind
 {
     Integer,
     Number,
+    Custom,
     Boolean
 }
-
-

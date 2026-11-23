@@ -1,5 +1,6 @@
 namespace SpaceBattle.Lib.Negotiation.Versioning;
 public interface IRuleConfirmation
 {
-    void ConfirmCurrent();
+    int ExpectedVersion { get; }
+    void Confirm(int expectedVersion);
 }

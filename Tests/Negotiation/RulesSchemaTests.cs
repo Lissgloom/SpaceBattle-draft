@@ -1,3 +1,4 @@
+using SpaceBattle.Lib.Negotiation.Validation;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -166,7 +167,7 @@ public class RulesSchemaTests
         var b = Parse(Valid);
 
         Assert.Equal(b.RuleSet!.ToCanonicalText(), a.RuleSet!.ToCanonicalText());
-        Assert.Equal("HasWeapon=true\nProjectileDamage=10\nProjectileSpeed=5", a.RuleSet.ToCanonicalText());
+        Assert.Equal("SchemaVersion=1\nHasWeapon=true\nProjectileDamage=10\nProjectileSpeed=5", a.RuleSet.ToCanonicalText());
     }
 
     [Fact]
@@ -299,4 +300,3 @@ public class EdgeCaseCoverageTests
         };
     }
 }
-

@@ -19,7 +19,5 @@ public sealed class ParseResult
 
     public static ParseResult Success(RuleSet ruleSet) => new(ruleSet, Array.Empty<string>());
 
-    public static ParseResult Failure(IEnumerable<string> errors) => new(null, errors.ToList());
+    public static ParseResult Failure(IEnumerable<string> errors) => new(null, errors.ToList().AsReadOnly());
 }
-
-

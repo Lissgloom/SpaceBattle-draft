@@ -22,16 +22,22 @@ public sealed class RuleCatalog : IRuleCatalog
 
         foreach (var definition in sources.SelectMany(s => s.Definitions))
         {
+            ArgumentNullException.ThrowIfNull(definition);
+            if (!Enum.IsDefined(definition.Kind)) throw new InvalidOperationException("Unknown rule kind.");
+            var codec = definition.ValueCodec;
+            if (string.IsNullOrWhiteSpace(codec.TypeId)) throw new InvalidOperationException("Empty codec ID.");
+            if (definition.Min is { } min && !double.IsFinite(min)) throw new InvalidOperationException("Invalid minimum.");
+            if (definition.Max is { } max && !double.IsFinite(max)) throw new InvalidOperationException("Invalid maximum.");
+            if (definition.Min > definition.Max) throw new InvalidOperationException("Reversed bounds.");
+            if (!codec.IsNumeric && (definition.Min.HasValue || definition.Max.HasValue)) throw new InvalidOperationException("Non-numeric bounds.");
             if (string.IsNullOrWhiteSpace(definition.Key))
                 throw new InvalidOperationException("Rule definition has an empty key.");
             if (!_byKey.TryAdd(definition.Key, definition))
                 throw new InvalidOperationException($"Duplicate rule definition '{definition.Key}'.");
         }
 
-        All = _byKey.Values.OrderBy(d => d.Key, StringComparer.Ordinal).ToList();
+        All = _byKey.Values.OrderBy(d => d.Key, StringComparer.Ordinal).ToList().AsReadOnly();
     }
 
     public bool TryFind(string key, out RuleDefinition? definition) => _byKey.TryGetValue(key, out definition);
 }
-
-

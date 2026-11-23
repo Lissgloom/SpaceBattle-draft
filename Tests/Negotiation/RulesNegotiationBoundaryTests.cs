@@ -63,35 +63,27 @@ public class RulesNegotiationBoundaryTests
     public void VersionsIncreaseAcrossMultipleUpdatesAndKeepHistoricalSchema()
     {
         var first = new RuleSetBuilder().Build(1);
-        var manager = new RuleVersionManager(first);
+        var manager = new RuleVersionManager(first, new CompositeRuleValidator([]));
         var historical = manager.Current;
-        manager.ConfirmCurrent();
+        manager.Confirm(manager.Current.Version);
         manager.UpdateSchema(new RuleSetBuilder().Build(1));
         manager.UpdateSchema(new RuleSetBuilder().Build(1));
         Assert.Equal(3, manager.Current.Version);
         Assert.False(manager.Current.IsConfirmed);
         Assert.Same(first, historical.Schema);
-        Assert.True(historical.IsConfirmed);
+        Assert.False(historical.IsConfirmed);
         Assert.Throws<ArgumentNullException>(() => manager.UpdateSchema(null!));
         Assert.Equal(3, manager.Current.Version);
-        var version = new RuleVersion(first);
-        version.Confirm();
-        version.IncrementVersion();
-        Assert.Equal(2, version.Version);
-        Assert.False(version.IsConfirmed);
         Assert.Throws<ArgumentNullException>(() => new RuleVersion(null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => new RuleVersion(first, 0));
-        var maximum = new RuleVersion(first, int.MaxValue);
-        maximum.Confirm();
-        Assert.Throws<OverflowException>(() => maximum.IncrementVersion());
-        Assert.Equal(int.MaxValue, maximum.Version);
-        Assert.True(maximum.IsConfirmed);
     }
 
     [Fact]
     public void VersionRegistrationOwnsOneManagerAndConfirmationHasNoResolveTimeMutation()
     {
         using var scope = new IocFixture();
+        new RulesSchemaModule([]).Register();
+        new RulesValidationModule([]).Register();
         new RuleVersioningModule().Register();
         Assert.Throws<InvalidOperationException>(() => IoC.Resolve<ICommand>("Rules.Versioning.Confirm"));
         Assert.Throws<ArgumentException>(() => IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager"));

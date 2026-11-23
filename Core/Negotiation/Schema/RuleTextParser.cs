@@ -5,7 +5,7 @@ using System.Globalization;
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
 // Текстовый формат: строки "Ключ = значение"; пустые строки и строки с '#' игнорируются.
-// Парсер проверяет только структуру и тип. Диапазоны и противоречия проверяет ветка rules-validation.
+// Парсер проверяет только структуру и тип. Диапазоны и противоречия проверяет валидатор.
 public sealed class RuleTextParser : IRuleTextParser
 {
     private readonly IRuleCatalog _catalog;
@@ -75,44 +75,8 @@ public sealed class RuleTextParser : IRuleTextParser
 
     private static bool TryParseValue(RuleDefinition definition, string text, out RuleValue value, out string error)
     {
-        value = default;
-        error = string.Empty;
-
-        if (definition.Kind == RuleKind.Boolean)
-        {
-            if (bool.TryParse(text, out var flag))
-            {
-                value = RuleValue.OfBoolean(flag);
-                return true;
-            }
-
-            error = $"'{definition.Key}' must be true or false";
-            return false;
-        }
-
-        // NaN и Infinity парсятся как числа, поэтому отдельно отсекаем нечисловые значения.
-        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
-            !double.IsFinite(number))
-        {
-            error = $"'{definition.Key}' must be a finite number";
-            return false;
-        }
-
-        if (definition.Kind == RuleKind.Integer)
-        {
-            if (number != Math.Round(number))
-            {
-                error = $"'{definition.Key}' must be an integer";
-                return false;
-            }
-
-            value = RuleValue.OfInteger(number);
-            return true;
-        }
-
-        value = RuleValue.OfNumber(number);
-        return true;
+        var success = definition.ValueCodec.TryParse(text, out value, out error);
+        error = $"'{definition.Key}' {error}";
+        return success;
     }
 }
-
-

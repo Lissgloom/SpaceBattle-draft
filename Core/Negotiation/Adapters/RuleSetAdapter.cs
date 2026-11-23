@@ -18,13 +18,12 @@ namespace SpaceBattle.Lib.Negotiation.Adapters
         {
             if (key == "SchemaVersion") return _ruleSet.SchemaVersion;
             if (_ruleSet.TryGet(key, out var value)) return value;
-            return null!;
+            throw new KeyNotFoundException($"Unknown rule property: {key}");
         }
 
         public void SetProperty(string key, object value)
         {
-            throw new NotImplementedException("RuleSet is immutable by design. Use RuleSetBuilder.");
+            throw new NotSupportedException("RuleSet is immutable by design. Use RuleSetBuilder.");
         }
     }
 }
-

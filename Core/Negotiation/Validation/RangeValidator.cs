@@ -19,7 +19,7 @@ public sealed class RangeValidator : IRuleValidator
         {
             if (!_catalog.TryFind(kv.Key, out var definition) || definition is null)
                 continue;
-            if (definition.Kind == RuleKind.Boolean || kv.Value.Kind != definition.Kind)
+            if (!definition.ValueCodec.IsNumeric || kv.Value.Kind != definition.Kind)
                 continue;
 
             var number = kv.Value.Number;
@@ -41,5 +41,3 @@ public sealed class RangeValidator : IRuleValidator
         return errors.Count == 0 ? ValidationResult.Valid : ValidationResult.Failed(errors);
     }
 }
-
-

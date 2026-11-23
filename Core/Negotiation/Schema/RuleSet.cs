@@ -27,7 +27,5 @@ public sealed class RuleSet
 
     // Каноническая запись: "Key=value" по одной на строку, в порядке ключей. Основа для сравнения версий.
     public string ToCanonicalText() =>
-        string.Join("\n", Values.Select(kv => $"{kv.Key}={kv.Value}"));
+        "SchemaVersion=" + SchemaVersion + "\n" + string.Join("\n", Values.Select(kv => $"{kv.Key}={kv.Value}"));
 }
-
-

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
-// Базовые правила стрельбы. Границы совпадают с текущим RuleSchema игрового ядра (ProjectileSpeed 0.1..10, Damage 1..100).
+// Базовые правила стрельбы. Локальные границы модуля (ProjectileSpeed 0.1..10, Damage 1..100).
 public sealed class ProjectileRulesSource : IRuleDefinitionSource
 {
     public IEnumerable<RuleDefinition> Definitions { get; } = new[]
@@ -12,5 +12,3 @@ public sealed class ProjectileRulesSource : IRuleDefinitionSource
         new RuleDefinition("HasWeapon", RuleKind.Boolean, Required: true)
     };
 }
-
-

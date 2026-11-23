@@ -1,19 +1,24 @@
 # rules-negotiation
 
-## 1. Назначение модуля
-Модуль разбирает текст «Ключ = значение», проверяет типы, обязательные правила,
-диапазоны, совместимость версии схемы и требование оружия. Набор правил неизменяемый,
-канонический текст упорядочен Ordinal. Менеджер версий хранит текущую схему и подтверждение.
-Это локальная подготовка/валидация правил, не сетевой консенсус игроков.
+## 1. Назначение и границы
+Модуль локально разбирает текст «Ключ = значение», проверяет правила и подтверждает
+конкретную версию набора. Это не сетевой консенсус: доставка, авторизация, согласие
+игроков, replay и долговременное хранение находятся за пределами модуля.
+Базовые правила: ProjectileSpeed (Number, 0.1..10), ProjectileDamage (Integer, 1..100),
+HasWeapon (Boolean); фактические определения задаёт ProjectileRulesSource.
+Канонический текст содержит SchemaVersion и пары, отсортированные Ordinal.
 
-## 2. Полный перечень добавленных C#-файлов и контрактов
+## 2. Полный перечень файлов и точки расширения
 - `Core/Negotiation/Adapters/RuleSetAdapter.cs`
 - `Core/Negotiation/Infrastructure/CommandRegistrar.cs`
 - `Core/Negotiation/Infrastructure/IRulesModule.cs`
+- `Core/Negotiation/Schema/BooleanRuleValueCodec.cs`
 - `Core/Negotiation/Schema/IRuleCatalog.cs`
 - `Core/Negotiation/Schema/IRuleDefinitionSource.cs`
 - `Core/Negotiation/Schema/IRuleParseTask.cs`
 - `Core/Negotiation/Schema/IRuleTextParser.cs`
+- `Core/Negotiation/Schema/IRuleValueCodec.cs`
+- `Core/Negotiation/Schema/NumericRuleValueCodec.cs`
 - `Core/Negotiation/Schema/ParseResult.cs`
 - `Core/Negotiation/Schema/ParseRulesCommand.cs`
 - `Core/Negotiation/Schema/ProjectileRulesSource.cs`
@@ -45,6 +50,7 @@
 - `Core/Negotiation/Versioning/ConfirmRulesCommand.cs`
 - `Core/Negotiation/Versioning/IRuleConfirmation.cs`
 - `Core/Negotiation/Versioning/IRuleVersionManager.cs`
+- `Core/Negotiation/Versioning/RuleConfirmationContext.cs`
 - `Core/Negotiation/Versioning/RuleVersion.cs`
 - `Core/Negotiation/Versioning/RuleVersionManager.cs`
 - `Core/Negotiation/Versioning/RuleVersioningModule.cs`
@@ -52,72 +58,82 @@
 - `Tests/Negotiation/RuleSetAdapterTests.cs`
 - `Tests/Negotiation/RulesNegotiationArchitectureTests.cs`
 - `Tests/Negotiation/RulesNegotiationBoundaryTests.cs`
+- `Tests/Negotiation/RulesNegotiationSafetyTests.cs`
 - `Tests/Negotiation/RulesSchemaTests.cs`
 - `Tests/Negotiation/RulesValidationTests.cs`
 - `Tests/Negotiation/RulesVersioningTests.cs`
 
-Публичные типы: `RuleSetAdapter`, `CommandRegistrar`, `IRulesModule`, `IRuleCatalog`, `IRuleDefinitionSource`, `IRuleParseTask`, `IRuleTextParser`, `ParseResult`, `ParseRulesCommand`, `ProjectileRulesSource`, `RuleCatalog`, `RuleDefinition`, `RuleKind`, `RuleParseTask`, `RuleSet`, `RuleSetBuilder`, `RuleTextParser`, `RuleValue`, `RulesSchemaModule`, `CheckedRules`, `CompositeRuleValidator`, `IRuleValidationTask`, `IRuleValidator`, `IRuleValidatorSource`, `KnownRulesValidator`, `ParseAndValidateTask`, `RangeValidator`, `RequiredRulesValidator`, `RuleValidationTask`, `RulesValidationModule`, `SchemaVersionValidator`, `StandardValidatorsSource`, `ValidateRulesCommand`, `ValidationResult`, `WeaponRequiredValidator`, `ConfirmRulesCommand`, `IRuleConfirmation`, `IRuleVersionManager`, `RuleVersion`, `RuleVersionManager`, `RuleVersioningModule`.
-Структура Вики сохранена: Core/Negotiation/{Infrastructure,Schema,Validation,Versioning,Adapters}
-и Tests/Negotiation. Определения правил расширяются IRuleDefinitionSource, проверки —
-IRuleValidatorSource/IRuleValidator без правки парсера и команд.
+Структура сохранена: Core/Negotiation/{Infrastructure,Schema,Validation,Versioning,Adapters}
+и Tests/Negotiation. Определения добавляются через IRuleDefinitionSource,
+валидаторы — через IRuleValidatorSource/IRuleValidator. Новый тип значения реализует
+IRuleValueCodec (TypeId, IsNumeric, TryParse, Format) и передаётся в RuleDefinition.Codec
+с RuleKind.Custom. Парсер и RuleValue не требуют изменения. String-кодек и его
+валидация/канонизация показаны в RulesNegotiationSafetyTests. TypeId идентифицирует
+совместимый тип; пользовательские кодеки должны быть неизменяемыми и доверенными.
+Payload расширения хранится как неизменяемый string; Number/Flag обслуживают примитивы.
+Выбор встроенных кодеков сосредоточен в RuleDefinition; ветвления по пользовательским
+типам в парсере/форматировании отсутствуют. Числовые ограничения остаются отдельным
+валидатором, включая конечность и целочисленность.
 
-## 3. Поток выполнения, IoC и внешние зависимости
-Регистрация в Scope игры: RulesSchemaModule.Register, затем RulesValidationModule.Register;
-RuleVersioningModule.Register подключается отдельно. Канонический SpaceBattle.Lib.IoC из dev:
-IoC.Register и Scopes.New/Current/Current.Set. Второго контейнера нет.
-- Rules.Catalog — один RuleCatalog на регистрацию; Rules.Parser — фабрика парсера.
-- Rules.Parse(text) выполняет ParseRulesCommand и возвращает ParseResult.
-- Rules.Validator — CompositeRuleValidator из источников текущего каталога.
-- Rules.Validate(ruleSet) выполняет ValidateRulesCommand, возвращает ValidationResult.
-- Rules.ParseAndValidate(text) выполняет базовый MacroCommand: ParseRulesCommand,
-  ValidateRulesCommand; CheckedRules сохраняет первичные ошибки разбора.
-- Rules.Versioning.Manager(initialSchema) — один IRuleVersionManager на регистрацию.
-  Первый resolve требует ровно RuleSet; дальнейшие возвращают существующий экземпляр.
-- Rules.Versioning.Confirm — возвращает ConfirmRulesCommand для действующего менеджера;
-  до инициализации менеджера отклоняется, разрешение команды не меняет подтверждение.
-- CommandRegistrar сканирует только три доменных namespace модуля. Ключи
-  Rules.Commands.ParseRules, Rules.Commands.ValidateRules, Rules.Commands.ConfirmRules;
-  аргумент фабрики — соответствующий узкий контекст. Чужие команды не регистрируются.
-Системный Commands.Macro не переопределяется. Внешние зависимости: ICommand, IGameItem,
-MacroCommand и Scope/IoC из dev. Адаптер RuleSetAdapter только читает; SetProperty запрещён.
+## 3. Регистрация, команды и жизненный цикл
+Порядок: RulesSchemaModule.Register(), RulesValidationModule.Register(), затем
+RuleVersioningModule.Register() в дочернем Scope каждой игры. Rules.Catalog,
+Rules.Parser, Rules.Parse, Rules.Validator, Rules.Validate и Rules.ParseAndValidate
+предоставляют локальную обработку. Rules.Versioning.Manager впервые разрешается
+с начальным RuleSet; последующие обращения возвращают тот же менеджер регистрации.
+Отдельная регистрация в каждом игровом Scope обязательна: наследование родительской
+фабрики само по себе не создаёт отдельный менеджер. Тест создаёт два независимых
+дочерних Scope и проверяет раздельные версии/подтверждения.
 
-## 4. Навигация по тестам и результаты
-- RulesSchemaTests (+ EdgeCaseCoverageTests): текст, комментарии, CRLF, неизвестные/повторные
-  ключи, пустой ввод, null, типы, NaN/Infinity, культура, сортировка, независимость builder,
-  расширение схемы и изоляция Scope.
-- RulesValidationTests: границы диапазонов, дробный Integer, неизвестные/отсутствующие
-  правила, несовпадение типов/версии, отключённое оружие, агрегация ошибок, Macro/OCP.
-- RulesVersioningTests: создание, обновление, подтверждение и IoC-регистрация.
-- RuleSetAdapterTests и CommandRegistrarTests: свойства адаптера и фабрика команды.
-- RulesNegotiationBoundaryTests: null-зависимости, недостающие аргументы, промежуточный
-  Outcome, повторный разбор сбрасывает прежнюю валидацию; версии 1→2→3, сохранение истории,
-  переполнение без мутации, scoped lifetime, отказ до инициализации, повторное подтверждение.
-- RulesNegotiationArchitectureTests: общий ArchitectureContractAssert для всех трёх команд.
-23.11.2026: dotnet restore SpaceBattle.sln; Release -warnaserror --no-restore —
-0 ошибок, 0 предупреждений. xUnit Release --no-build с XPlat Code Coverage:
-137/137, 0 пропусков/падений. SpaceBattle.Lib: 474/474 строк, 276/276 ветвей,
-**100% Line Rate / 100% Branch Rate**, без исключений классов. Coverage удалён после XML.
-Общая сборка dev + всех 14 модулей без merge: 0 ошибок/предупреждений,
-389/389 тестов, 0 пропусков. Временные Git-снимки исходников удалены.
+Менеджер получает узкий IRuleValidator и проверяет как начальный набор, так и каждое
+обновление до замены состояния. Невалидное обновление (например, отрицательная скорость)
+выбрасывает ArgumentException и сохраняет прежний снимок. Полнота защиты определяется
+зарегистрированной политикой проверки; пустой CompositeRuleValidator допустим только
+как явно выбранная политика (например, в тестах механики версий).
+Rules.Versioning.Confirm создаёт команду с RuleConfirmationContext: ExpectedVersion
+фиксируется при создании контекста. После обновления выполнение старой команды
+выбрасывает InvalidOperationException; новая версия остаётся неподтверждённой.
+Повторное подтверждение той же версии допустимо. RuleVersion — неизменяемый снимок;
+обновление и подтверждение создают новый объект, не меняя ранее выданные снимки.
 
-## 5. «Отче наш», адаптация dev и будущая интеграция
-Rebase сохранил оба исходных коммита Вики. Ветка изначально не использовала IIoc, но имела
-собственные Infrastructure.IoC/IocScope; они и тесты отдельного контейнера удалены.
-Регистрации/тесты переведены на базовый контейнер, общие файлы dev не менялись.
-Diff относительно dev — только Added. Имена типов сверены с dev и 13 фича-ветками.
-ParseRulesCommand, ValidateRulesCommand, ConfirmRulesCommand имеют один узкий интерфейс,
-null guard и void Execute, без прямого Resolve. ConfirmRulesCommand зависит только от
-IRuleConfirmation, а не от конкретного менеджера. Конкретных игровых сущностей нет.
-У CommandRegistrar модульный префикс и ограничение сканирования. Убраны глобальный Root
-и второй ThreadLocal; immutable ValidationResult.Valid не является mutable Singleton.
-RuleVersionManager теперь сохраняет монотонный номер при нескольких обновлениях;
-checked-переполнение и null отвергаются до замены состояния. Подтверждается действующий
-менеджер, а не временный объект во время Resolve. При повторном parse старый validation
-сбрасывается. Остальные доменные алгоритмы и имена сохранены.
-IoC-тесты используют IocFixture с Dispose, один тест явно проверяет дочернее наследование.
-ThreadLocal не переносится через await. Менеджер версий, builder, контексты команд и
-регистрации предназначены для последовательного игрового исполнения; общий доступ
-между потоками требует внешней сериализации. Модуль не обещает атомарность макросов,
-доставку сообщений, доверенность источника правил или согласие нескольких клиентов.
-Интеграция должна сначала валидировать правила, затем обновить менеджер/получить
-подтверждение в Scope игры; транспорт, авторизация, replay и durable storage — снаружи.
+CommandRegistrar проверяет весь пакет до регистрации: конкретный ICommand, ровно один
+публичный конструктор с одним интерфейсным параметром и уникальный ключ.
+Ключи Rules.Commands.ParseRules/ValidateRules/ConfirmRules разрешаются и исполняются
+в тестах. Все три команды проверяются общим ArchitectureContractAssert; прямого
+Resolve внутри доменных команд нет. RuleSetAdapter читает правила и SchemaVersion,
+при отсутствующем ключе выбрасывает KeyNotFoundException, при записи — NotSupportedException.
+Каталог и списки ошибок копируются и выдаются как read-only; массивы источников модулей
+копируются при конструировании. Определения проверяются на корректность типа, ключа,
+кодека и конечных согласованных Min/Max; нечисловые границы запрещены.
+
+## 4. Проверки и воспроизведение
+Из корня репозитория:
+```powershell
+dotnet build SpaceBattle.sln --configuration Release -warnaserror
+dotnet test ./Tests/SpaceBattle.Tests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory ./coverage
+```
+23.11.2026: 144/144 теста, 0 падений и пропусков; Release — 0 предупреждений/ошибок.
+SpaceBattle.Lib: 507/507 строк, 325/325 ветвей — 100% Line Rate / 100% Branch Rate.
+Исключения покрытия не добавляются; coverage удаляется после чтения Cobertura XML.
+Проверяются примитивные и пользовательский кодеки, дефектные определения, защитные
+копии, неподходящий тип/значение, устаревшая команда и независимость игровых Scope.
+Это модульные проверки, а не доказательство end-to-end интеграции всех игровых веток.
+
+## 5. Архитектурные решения и альтернативы
+Используется только канонический статический SpaceBattle.Lib.IoC из dev, без своего
+контейнера, глобального Root или второго ThreadLocal. Общие файлы, проекты, CI и
+базовые тесты не меняются: относительно dev остаются только добавленные файлы.
+Регистрация — composition root; команды получают узкие интерфейсы. Адаптер отделяет
+набор правил от IGameItem и не создаёт конкретных игровых сущностей.
+
+Менеджер и контексты рассчитаны на последовательное исполнение внутри игрового Scope;
+они не гарантируют потокобезопасность и атомарность макросов. ThreadLocal-контекст IoC
+не переносится автоматически через await. Для параллельной обработки нужны внешняя
+сериализация или отдельная синхронизация/actor, но это не добавлено в данный модуль.
+Вместо внедрения IRuleValidator можно было бы принимать только проверенный объект
+CheckedRules; выбран валидатор, чтобы закрыть и начальное состояние, и UpdateSchema.
+Вместо кодеков возможна закрытая иерархия значений с visitor, но она усложняет добавление
+типов; стратегии сохраняют существующую структуру. Вместо ленивого менеджера можно
+регистрировать готовый экземпляр на игру; текущий вариант требует явной регистрации
+в каждом дочернем Scope. Сетевое согласование потребовало бы отдельного протокола,
+идентификаторов участников, таймаутов и правил повторной доставки; здесь их нет.
