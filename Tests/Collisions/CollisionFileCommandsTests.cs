@@ -16,9 +16,11 @@ public class CollisionFileCommandsTests
     [Fact]
     public void WriteAndRead_CollisionFile_SyncsCorrectly()
     {
-        var tempFile = Path.Combine(Path.GetFullPath("../../../../.git/coverage-six", AppContext.BaseDirectory), $"collision_{Guid.NewGuid()}.txt");
+        var tempDirectory = Path.Combine(Path.GetTempPath(), $"SpaceBattle-collision-{Guid.NewGuid():N}");
+        var tempFile = Path.Combine(tempDirectory, "collision.txt");
         try
         {
+            Directory.CreateDirectory(tempDirectory);
             var states = new List<(int, int, int, int)> { (1, 2, 3, 4), (5, 6, 7, 8) };
 
             var writeCtx = new Mock<ICollisionFileWritable>();
@@ -42,9 +44,9 @@ public class CollisionFileCommandsTests
         }
         finally
         {
-            if (File.Exists(tempFile))
+            if (Directory.Exists(tempDirectory))
             {
-                File.Delete(tempFile);
+                Directory.Delete(tempDirectory, recursive: true);
             }
         }
     }
@@ -52,9 +54,11 @@ public class CollisionFileCommandsTests
     [Fact]
     public void ReadCollisionInfoFile_InvalidNumbers_ThrowsFormatException()
     {
-        var tempFile = Path.Combine(Path.GetFullPath("../../../../.git/coverage-six", AppContext.BaseDirectory), $"collision_bad_{Guid.NewGuid()}.txt");
+        var tempDirectory = Path.Combine(Path.GetTempPath(), $"SpaceBattle-collision-{Guid.NewGuid():N}");
+        var tempFile = Path.Combine(tempDirectory, "collision_bad.txt");
         try
         {
+            Directory.CreateDirectory(tempDirectory);
             File.WriteAllText(tempFile, "bad, data, here, bro");
 
             var readCtx = new Mock<ICollisionFileReadable>();
@@ -65,9 +69,9 @@ public class CollisionFileCommandsTests
         }
         finally
         {
-            if (File.Exists(tempFile))
+            if (Directory.Exists(tempDirectory))
             {
-                File.Delete(tempFile);
+                Directory.Delete(tempDirectory, recursive: true);
             }
         }
     }
