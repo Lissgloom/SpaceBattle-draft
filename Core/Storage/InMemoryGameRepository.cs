@@ -2,25 +2,64 @@ namespace SpaceBattle.Lib;
 
 public class InMemoryGameRepository : IGameRepository
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IGameItem> _items = new();
+    private readonly object _gate = new();
+    private Dictionary<string, IGameItem> _items = new(StringComparer.Ordinal);
 
     public void Save(string entityId, IGameItem entity)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
         ArgumentNullException.ThrowIfNull(entity);
 
-        _items[entityId] = entity;
+        lock (_gate) _items.Add(entityId, entity);
+    }
+
+    public void SaveAndPublish(string entityId, IGameItem entity, Action publish)
+    {
+        ArgumentNullException.ThrowIfNull(publish);
+        lock (_gate)
+        {
+            Save(entityId, entity);
+            try { publish(); }
+            catch { _items.Remove(entityId); throw; }
+        }
+    }
+
+    public void Update(string entityId, IGameItem entity)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
+        ArgumentNullException.ThrowIfNull(entity);
+        lock (_gate)
+        {
+            if (!_items.ContainsKey(entityId)) throw new KeyNotFoundException(entityId);
+            _items[entityId] = entity;
+        }
+    }
+
+    public IReadOnlyDictionary<string, IGameItem> CaptureIndex()
+    {
+        lock (_gate) return new System.Collections.ObjectModel.ReadOnlyDictionary<string, IGameItem>(new Dictionary<string, IGameItem>(_items));
+    }
+
+    public void RunIndexTransaction(Action operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        lock (_gate)
+        {
+            var before = new Dictionary<string, IGameItem>(_items);
+            try { operation(); }
+            catch { _items = before; throw; }
+        }
     }
 
     public void Remove(string entityId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
-        _items.TryRemove(entityId, out _);
+        lock (_gate) _items.Remove(entityId);
     }
 
     public IGameItem Retrieve(string entityId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
-        return _items[entityId];
+        lock (_gate) return _items[entityId];
     }
 }

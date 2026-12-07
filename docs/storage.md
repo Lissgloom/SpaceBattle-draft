@@ -1,62 +1,12 @@
 # storage
 
-## 1. Назначение
-Хранение IGameItem по ID.
+## Репозиторий
+`Save` только добавляет, `Update` требует существующий ID. `SaveAndPublish` держит блокировку индекса до завершения публикации и удаляет новую запись при ошибке. `CreateGameEntityCommand` использует журнал `dev` для восстановления ID, даже если сеттер успел записать значение. Если компенсация сама падает, обе ошибки сохраняются, а запись удаляется. Публикация должна быть короткой и не ждать другой поток. `RunIndexTransaction` откатывает состав индекса и ссылки, но не мутации внутри `IGameItem`.
 
-## 2. Добавленные файлы
-- Core/Storage/CreateGameEntityCommand.cs
-- Core/Storage/DeleteGameEntityCommand.cs
-- Core/Storage/IGameEntityCreate.cs
-- Core/Storage/IGameEntityDelete.cs
-- Core/Storage/IGameEntityReader.cs
-- Core/Storage/IGameEntityRemover.cs
-- Core/Storage/IGameEntityWriter.cs
-- Core/Storage/IGameRepository.cs
-- Core/Storage/InMemoryGameRepository.cs
-- Core/Storage/RegisterStorageDependenciesCommand.cs
-- Tests/Storage/CreateGameEntityCommandTests.cs
-- Tests/Storage/DeleteGameEntityCommandTests.cs
-- Tests/Storage/InMemoryGameRepositoryTests.cs
-- Tests/Storage/StorageArchitectureTests.cs
-- Tests/Storage/StorageLifetimeTests.cs
-- Tests/Storage/StorageRegistrationTests.cs
-- docs/storage.md
+## Снимок и перенос
+JSON хранит версионированный ID профиля, поколение, объекты со свойствами и FIFO дескрипторов. `Storage.Profiles.<id>` конфигурирует новый дочерний Scope и перечисляет сохраняемые свойства; `Storage.Values.<id>` кодирует значения, `Storage.Commands.<id>` восстанавливает команды по их данным. Хост регистрирует только разрешённые профили и кодеки. Сначала создаются все объекты, затем декодируются свойства и команды: кодек ссылки разрешает ID в новом репозитории. Делегаты и ссылки на ресурсы не сериализуются. Согласованность требует мутаций только через очередь сессии.
 
-## 3. Публичные типы модуля
-CreateGameEntityCommand, DeleteGameEntityCommand, IGameEntityCreate, IGameEntityDelete, IGameEntityReader, IGameEntityRemover, IGameEntityWriter, IGameRepository, InMemoryGameRepository, RegisterStorageDependenciesCommand.
+`Transfer` ждёт конца текущей команды, снимает снимок и блокирует исполнение источника. Хост восстанавливает непубличную сессию на выбранном worker; поступившие в это время дескрипторы дописываются после сохранённого FIFO. Только после успеха источник выводится из эксплуатации. При ошибке источник продолжает со всей исходной очередью, а подготовленное назначение не публикуется. Хост отвечает за переключение внешнего маршрута, за повтор поступлений на границе переключения и за сетевую проверку поколений; `Transfer` не является распределённым коммитом.
 
-## 4. Выполнение и решения аудита
-Reader/Writer/Remover разделены. ConcurrentDictionary защищает индекс, не свойства IGameItem. Регистратор вызывает Game.Repository.Factory один раз и сохраняет экземпляр в Scope. Регистрировать внутри каждой игры. Collision-код полностью удалён. Create: валидация, Save, публикация ID; падающий setter ID не откатывает Save.
-
-## 5. IoC и Scope
-Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
-определяют контекст разрешения, а не транзакции, синхронизацию или автоматический lifetime.
-IoC-тесты используют IocFixture: независимый корень, восстановление прежнего Scope.
-ThreadLocal не распространяется через await. Общая инфраструктурная readonly ThreadLocal-ссылка
-разрешена; общего mutable Singleton-реестра игры нет.
-Литералы ключей и зависимостей в исходниках:
-- `Adapters.GameEntityCreate`
-- `Adapters.GameEntityDelete`
-- `Game.Entity.Add`
-- `Game.Entity.Get`
-- `Game.Entity.Remove`
-- `Game.Repository`
-- `Game.Repository.Factory`
-- `IoC.Register`
-
-## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 74; 178/178; 86/86.
-Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
-Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
-Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
-невалидные входы, ошибки зависимостей и добавленные граничные/конкурентные случаи.
-
-## 7. Отче наш и будущая стыковка
-Игровые команды: один узкий интерфейс, null guard, void Execute, без прямого Resolve.
-Регистрации/адаптеры/фабрики/scope-команды — отдельная инфраструктура.
-Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
-имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
-Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
-MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
-атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+## Проверка
+07.12.2026: Release `-warnaserror` — 0 ошибок и 0 предупреждений; 98 тестов без пропусков; XPlat Code Coverage: 364/364 строк, 146/146 ветвей. Сценарии: дубликат ID, отказ сеттера до и после записи, откат индекса, новый Scope и ссылки по ID, отдельный поток, FIFO при переносе, ошибка восстановления с продолжением в источнике.

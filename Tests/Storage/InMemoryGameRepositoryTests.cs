@@ -7,6 +7,28 @@ namespace SpaceBattle.Tests;
 public class InMemoryGameRepositoryTests
 {
     [Fact]
+    public void IndexTransactionRestoresMembershipAndOriginalReferences()
+    {
+        var repository = new InMemoryGameRepository();
+        var original = new GameItem();
+        var replacement = new GameItem();
+        repository.Save("original", original);
+        Assert.Throws<KeyNotFoundException>(() => repository.Update("missing", original));
+        var snapshot = repository.CaptureIndex();
+        Assert.Throws<InvalidOperationException>(() => repository.RunIndexTransaction(() =>
+        {
+            repository.Update("original", replacement);
+            repository.Save("extra", replacement);
+            throw new InvalidOperationException();
+        }));
+        Assert.Same(original, repository.Retrieve("original"));
+        Assert.Throws<KeyNotFoundException>(() => repository.Retrieve("extra"));
+        repository.RunIndexTransaction(() => repository.Update("original", replacement));
+        Assert.Same(replacement, repository.Retrieve("original"));
+        Assert.Same(original, snapshot["original"]);
+    }
+
+    [Fact]
     public void Save_ShouldStoreEntity_WhenValid()
     {
         var repository = new InMemoryGameRepository();
