@@ -11,11 +11,15 @@
 | `10) 20.11.md`, `11) 20.11.md`, `12) 04.12.md` | Композиция команд, Proxy, повторение и ACL-декоратор, пространственный индекс вместо общего перебора пар/широкого компоновщика. |
 | Прикладное расширение | `shoot` и `combat` публикуют результаты раздельными механизмами; `rules-negotiation` локально проверяет и подтверждает версии правил, поддерживает кодеки. Это не реализация распределённого согласия. |
 
-Финальная контрольная точка — [таблица в README](README.md#модули-и-проверенная-база): объединённый прогон `dev` и 14 фич — **509/509**. Закрытые пункты аудита (локальный Release `-warnaserror`, 0/0; покрытие `SpaceBattle.Lib`):
+Финальная контрольная точка — [таблица в README](README.md#модули-и-проверенная-база): объединённый прогон `dev` и 14 фич — **573/573**. Во всех ветках локально: Release `-warnaserror` 0/0, покрытие `SpaceBattle.Lib` 100% Line и Branch, 0 комментариев по Roslyn.
 
-- [x] `storage`: валидация жизненного цикла `StorageCommandLink` при снимке; 104 теста, Line 442/442, Branch 174/174.
-- [x] `collisions`: N-мерная сетка Broadphase отбирает соседей до Narrowphase; 117 тестов, Line 435/435, Branch 216/216.
-- [x] `server-messaging`: сквозной сценарий двух ожидаемых Proxy проверяет таймаут, одно пробуждение и отклонение позднего ответа; 115 тестов, Line 419/419, Branch 212/212.
+- [x] `dev`: `-warnaserror` в CI, `TransactionalGameItem`, расширенные архитектурные проверки и запрет комментариев в `.cs`.
+- [x] `shoot`: `Commands.Fire` и изоляция реестров; `combat`: `Commands.Combat.Turn` под одним журналом; `fuel`: staged-публикация движения и расхода.
+- [x] `collisions`: многокольцевая сетка с `searchDistance`; `gameloop`: повтор при освобождении места и явное завершение закрытого маршрута.
+- [x] `server-messaging`: структурированные отказы и возобновляемый handoff; `storage`: предвалидация JSON и проверка ссылок FIFO до публикации.
+- [x] `auto-adapter`: `AutoAdapterConflictPolicy`; `game-builder`: компенсации стадий и `DelegateSessionEntityStore`.
+- [x] `auth`: `PolicyVersion` и `AuthPolicySnapshot`; `rules-negotiation`: потокобезопасный менеджер, кворум и `ApplyConfirmedRulesCommand`.
+- [x] `start-stop`: нулевой и отрицательный лимиты `RepeaterCommand`, идемпотентный `StopCommand`.
 
 ## Не закрыто: интеграционный слой
 
