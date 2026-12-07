@@ -5,6 +5,6 @@ public sealed class SessionScopeStageFactory : ISessionScopeBuildable
     public SessionScopeStageFactory(IGameSessionContext context) { ArgumentNullException.ThrowIfNull(context); _context = context; }
     public Action CreateScope => () =>
     {
-        _context.Scope = IoC.Resolve<object>("Scopes.New");
+        _context.Scope = IoC.Resolve<Scope>("Scopes.New");
     };
 }

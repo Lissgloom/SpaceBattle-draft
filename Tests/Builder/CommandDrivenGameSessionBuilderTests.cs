@@ -80,7 +80,7 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
         IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", (object[] _) => queueMock).Execute();
         IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Game.Session.WrapReceiver", (object[] _) => receiverMock).Execute();
 
-        var blueprint = new GameSessionBlueprint(
+        Assert.Throws<InvalidOperationException>(() => new GameSessionBlueprint(
             SessionId: "match-dup",
             Entities:
             [
@@ -88,11 +88,7 @@ public class CommandDrivenGameSessionBuilderTests : IocFixture
                 new GameEntityBlueprint("dup-id", new Dictionary<string, object>())
             ],
             MacroSpecs: new Dictionary<string, string[]>(),
-            FrameLimit: 10);
-
-        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
-
-        Assert.Throws<InvalidOperationException>(() => builder.Build(blueprint));
+            FrameLimit: 10));
     }
 
     [Fact]
