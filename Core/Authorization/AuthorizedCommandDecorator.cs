@@ -1,6 +1,5 @@
 namespace SpaceBattle.Lib;
 
-// The host supplies the context, including the authenticated principal and trusted action metadata.
 public sealed class AuthorizedCommandDecorator : ICommand
 {
     private readonly CheckPermissionCommand _permission;

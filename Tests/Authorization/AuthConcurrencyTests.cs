@@ -6,6 +6,39 @@ namespace SpaceBattle.Tests;
 public sealed class AuthConcurrencyTests
 {
     [Fact]
+    public async Task RevocationDoesNotBlockRunningTickButDeniesNextSnapshot()
+    {
+        var acl = new AuthTreeRepository();
+        Assert.Equal(0, acl.PolicyVersion);
+        acl.AddPermission("user", "object", "Move");
+        acl.AddPermission("user", "object", "Move");
+        var snapshot = acl.CreateSnapshot();
+        Assert.Equal(1, snapshot.PolicyVersion);
+        using var resume = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var context = new SnapshotContext(snapshot);
+        var tick = Task.Run(() => new AuthorizedCommandDecorator(new ActionCommand(() =>
+        {
+            entered.SetResult();
+            Assert.True(resume.Wait(TimeSpan.FromSeconds(10)));
+            new CheckPermissionCommand(context).Execute();
+        }), context).Execute());
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Run(() => acl.RemovePermission("user", "object", "Move")).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Throws<KeyNotFoundException>(() => acl.RemovePermission("user", "object", "Move"));
+            Assert.Equal(2, acl.PolicyVersion);
+            var next = acl.CreateSnapshot();
+            Assert.Equal(2, next.PolicyVersion);
+            Assert.Throws<UnauthorizedAccessException>(() => new CheckPermissionCommand(new SnapshotContext(next)).Execute());
+            Assert.Equal(1, snapshot.PolicyVersion);
+        }
+        finally { resume.Set(); }
+        await tick.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public void ParallelUpdatesAndChecksPreserveIndependentGrants()
     {
         var acl = new AuthTreeRepository();
@@ -61,6 +94,14 @@ public sealed class AuthConcurrencyTests
     private sealed record MissingPrincipalContext(IPermissionCheckRepository Repository) : IPermissionCheckContext
     {
         public IAuthenticatedPrincipal Principal => null!;
+        public string ObjectId => "object";
+        public string Action => "Move";
+    }
+
+    private sealed record SnapshotContext(IPermissionCheckRepository Repository) : IPermissionCheckContext, IAuthenticatedPrincipal
+    {
+        public IAuthenticatedPrincipal Principal => this;
+        public string SubjectId => "user";
         public string ObjectId => "object";
         public string Action => "Move";
     }

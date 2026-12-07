@@ -4,6 +4,16 @@ public class AuthTreeRepository : IAuthRepository
 {
     private readonly object _gate = new();
     private readonly IDictionary<string, IDictionary<string, HashSet<string>>> _tree;
+    private long _policyVersion;
+
+    public long PolicyVersion { get { lock (_gate) return _policyVersion; } }
+
+    public AuthPolicySnapshot CreateSnapshot()
+    {
+        lock (_gate)
+            return new AuthPolicySnapshot(_policyVersion, _tree.SelectMany(subject => subject.Value.SelectMany(
+                target => target.Value.Select(action => (subject.Key, target.Key, action)))));
+    }
 
     public AuthTreeRepository()
         : this(new Dictionary<string, IDictionary<string, HashSet<string>>>())
@@ -53,7 +63,7 @@ public class AuthTreeRepository : IAuthRepository
             objects[objectId] = actions;
         }
 
-        actions.Add(action);
+        if (actions.Add(action)) _policyVersion++;
     }
 
     public void RemovePermission(string subjectId, string objectId, string action)
@@ -84,5 +94,6 @@ public class AuthTreeRepository : IAuthRepository
         {
             _tree.Remove(subjectId);
         }
+        _policyVersion++;
     }
 }
