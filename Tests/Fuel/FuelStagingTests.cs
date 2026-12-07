@@ -22,7 +22,6 @@ public sealed class FuelStagingTests : IocFixture
         Bind("Adapters.IFuelCheckable", x => new FuelRole(x));
         Bind("Adapters.IFuelBurnable", x => new FuelRole(x));
         Bind("Adapters.IMoving", x => new MotionRole(x, velocity));
-        // Fuel has no dependency on the move branch; the host supplies the command for its motion role.
         Bind("Commands.Move", x => new ActionCommand(() =>
         {
             moveCalls++;

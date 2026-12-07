@@ -16,11 +16,11 @@ public class FuelTests : IocFixture
     [Fact] public void InsufficientFuelAndNegativeConsumptionFail() { var target = new Mock<IFuelBurnable>(); target.SetupGet(x => x.Consumption).Returns(1); Assert.Throws<InvalidOperationException>(() => new CheckFuelCommand(AsCheck(target)).Execute()); Assert.Throws<InvalidOperationException>(() => new BurnFuelCommand(target.Object).Execute()); target.SetupGet(x => x.Consumption).Returns(-1); Assert.Throws<ArgumentOutOfRangeException>(() => new BurnFuelCommand(target.Object).Execute()); }
     [Fact] public void RefuelRespectsCapacity() { var target = new Mock<IRefuelable>(); target.SetupProperty(x => x.Fuel, 8); target.SetupGet(x => x.Capacity).Returns(10); target.SetupGet(x => x.Amount).Returns(2); new RefuelCommand(target.Object).Execute(); Assert.Equal(10, target.Object.Fuel); Assert.Throws<ArgumentOutOfRangeException>(() => new RefuelCommand(target.Object).Execute()); }
     [Theory]
-    [InlineData(0)] // success
-    [InlineData(1)] // dimension mismatch
-    [InlineData(2)] // overflow
-    [InlineData(3)] // partially applied setter failure
-    [InlineData(4)] // insufficient fuel
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
     public void MoveWithFuelUsesTransactionalPlan(int scenario)
     {
         var start = new Point(scenario == 2 ? int.MaxValue : 5, 0);
