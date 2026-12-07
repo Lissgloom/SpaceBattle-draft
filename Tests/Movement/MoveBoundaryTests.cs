@@ -5,6 +5,22 @@ namespace SpaceBattle.Tests;
 
 public class MoveBoundaryTests
 {
+    [Theory]
+    [InlineData(int.MaxValue, 1)]
+    [InlineData(int.MinValue, -1)]
+    public void OverflowDoesNotWritePosition(int coordinate, int delta)
+    {
+        var original = new Point(5, coordinate);
+        var target = new Mock<IMoving>();
+        target.SetupProperty(x => x.Position, original);
+        target.SetupGet(x => x.Velocity).Returns(new Vector(1, delta));
+
+        Assert.Throws<OverflowException>(() => new MoveCommand(target.Object).Execute());
+
+        Assert.Same(original, target.Object.Position);
+        target.VerifySet(x => x.Position = It.IsAny<Point>(), Times.Never);
+    }
+
     [Fact] public void DifferentDimensionsDoNotWritePosition()
     {
         var target = new Mock<IMoving>();

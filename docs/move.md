@@ -18,7 +18,7 @@
 MoveCommand, RegisterIoCDependencyMacroMoveRotateCommand, RegisterIoCDependencyMoveCommand.
 
 ## 4. Выполнение и решения аудита
-IMoving взят из dev. Разная размерность/null дают отказ до записи. Macro.Move/Rotate собираются из Specs.Move/Rotate через Commands.Macro.
+IMoving взят из dev. Разная размерность, null или переполнение int дают отказ до вызова сеттера позиции. Macro.Move/Rotate собираются из Specs.Move/Rotate через Commands.Macro.
 
 ## 5. IoC и Scope
 Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
@@ -36,8 +36,8 @@ ThreadLocal не распространяется через await. Общая �
 - `Specs.Rotate`
 
 ## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 69; 153/153; 88/88.
+07.12.2026: dotnet restore; Release -warnaserror, 0 ошибок/предупреждений;
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 81; 182/182; 98/98.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
 Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
