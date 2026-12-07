@@ -1,6 +1,5 @@
 namespace SpaceBattle.Lib;
 
-// A group of game scopes shares Anchor; only the host retains this publication handle.
 public sealed class RedirectingScope
 {
     public RedirectingScope(Scope initialParent)
@@ -17,8 +16,6 @@ public sealed class RedirectingScope
         Anchor.PublishParent(preparedParent);
     }
 
-    // A published configuration has a fixed ancestry. This also rules out cycles even
-    // when two independent groups attempt to publish at the same time.
     private static void Validate(Scope parent)
     {
         ArgumentNullException.ThrowIfNull(parent);

@@ -19,7 +19,6 @@ public static class ArchitectureContractAssert
             foreach (var field in type.GetFields(flags))
             {
                 if (field.IsLiteral || (type == typeof(IoC) && field.IsInitOnly && field.FieldType == typeof(ThreadLocal<Scope>))) continue;
-                // Conservative allowlist: unknown references and structs may hide a mutable graph.
                 Assert.True(field.IsInitOnly && (field.FieldType.IsPrimitive || field.FieldType.IsEnum ||
                     field.FieldType == typeof(string) || field.FieldType == typeof(decimal)),
                     $"Non-constant static state: {type.FullName}.{field.Name}");

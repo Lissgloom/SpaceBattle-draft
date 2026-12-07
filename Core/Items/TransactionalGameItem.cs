@@ -7,7 +7,6 @@ public interface IGameItemTransaction : IDisposable
     void Rollback();
 }
 
-// The wrapper is owned by one synchronous game execution flow, like its scoped commands.
 public sealed class TransactionalGameItem : IGameItem
 {
     private readonly IGameItem _inner;
