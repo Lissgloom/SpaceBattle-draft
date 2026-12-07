@@ -8,6 +8,7 @@
 - Core/Fuel/CheckFuelCommand.cs
 - Core/Fuel/IFuelBurnable.cs
 - Core/Fuel/IFuelCheckable.cs
+- Core/Fuel/MoveWithFuelOperation.cs
 - Core/Fuel/IRefuelable.cs
 - Core/Fuel/RefuelCommand.cs
 - Core/Fuel/RegisterIoCDependencyFuelCommand.cs
@@ -23,7 +24,7 @@
 BurnFuelCommand, CheckFuelCommand, IFuelBurnable, IFuelCheckable, IRefuelable, RefuelCommand, RegisterIoCDependencyFuelCommand, RegisterIoCDependencyVelocityStrategyCommand, VelocityStrategy.
 
 ## 4. Выполнение и решения аудита
-IFuelCheckable только читает; IFuelBurnable списывает. Значения читаются до мутации. Specs.MoveWithFuel: CheckFuel, BurnFuel, Move. Макрос не откатывает топливо при последующей ошибке Move. Strategies.Velocity создаёт 2D Vector.
+`Specs.MoveWithFuel` задаёт этапы `Fuel.Transaction.Check`, `Fuel.Transaction.Burn`, `Fuel.Transaction.Move`. Фабрика `Macro.MoveWithFuel` собирает их через `Commands.TransactionalMacro`. Перед списанием и движением этапы регистрируют восстановление исходных значений. Хост должен предоставить `Adapters.IMoving` и `Commands.Move`; они должны работать с одним состоянием. `Strategies.Velocity` создаёт 2D Vector.
 
 ## 5. IoC и Scope
 Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
@@ -45,8 +46,9 @@ ThreadLocal не распространяется через await. Общая �
 - `Strategies.Velocity`
 
 ## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 75; 161/161; 124/124.
+07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 94; 264/264; 156/156.
+Проверены успех, отказ до списания и откат после несовпадения размерностей, переполнения и частично изменившего позицию сеттера.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
 Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
@@ -58,5 +60,4 @@ Coverage/TestResults удаляются сразу после чтения XML. 
 Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
 имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
 Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
-MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
-атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+Компенсация рассчитана на последовательное исполнение: адаптеры должны позволять вернуть исходные значения. Если восстановление само выбрасывает исключение, журнал сообщает обе ошибки и продолжает оставшиеся компенсации.
