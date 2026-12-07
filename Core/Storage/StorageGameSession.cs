@@ -6,7 +6,8 @@ namespace SpaceBattle.Lib;
 public sealed class StorageGameSession
 {
     private readonly object _gate = new();
-    private readonly Queue<(StorageCommandDescriptor Descriptor, ICommand Command)> _pending = new();
+    private readonly Queue<(StorageCommandDescriptor Descriptor, StorageCommandLink Command)> _pending = new();
+    private readonly Dictionary<Guid, StorageCommandLink> _links = new();
     private readonly IStorageProfile _profile;
     private readonly string _profileId;
     private bool _migrating;
@@ -40,6 +41,8 @@ public sealed class StorageGameSession
             var profile = IoC.Resolve<IStorageProfile>("Storage.Profiles." + model.Profile);
             profile.Configure();
             var session = new StorageGameSession(scope, model.Profile, profile, model.Generation, repository);
+            IoC.Resolve<ICommand>("IoC.Register", "Storage.CommandLink", args => session._links[(Guid)args[0]]).Execute();
+            foreach (var descriptor in model.Pending) session.Stage(descriptor);
             foreach (var entity in model.Entities) repository.Save(entity.Id, new GameItem());
             foreach (var entity in model.Entities)
             {
@@ -53,29 +56,45 @@ public sealed class StorageGameSession
                     repository.Retrieve(entity.Id).SetProperty(name, ValueCodec(codecId).Decode(property.Payload, repository));
                 }
             }
-            foreach (var descriptor in model.Pending) session.Enqueue(descriptor);
+            foreach (var entity in model.Entities) profile.RestoreRuntimeProperties(entity.Id, repository.Retrieve(entity.Id));
+            foreach (var (descriptor, link) in session._pending) link.Target = session.Decode(descriptor);
             return session;
         });
     }
 
     public void Enqueue(StorageCommandDescriptor descriptor)
     {
-        ArgumentNullException.ThrowIfNull(descriptor);
-        ArgumentException.ThrowIfNullOrWhiteSpace(descriptor.Codec);
         lock (_gate)
         {
             CheckOwner();
-            var copy = descriptor with { Payload = descriptor.Payload.Clone() };
-            var command = InScope(Scope, () => IoC.Resolve<IStorageCommandCodec>("Storage.Commands." + copy.Codec).Decode(copy.Payload, Repository));
-            _pending.Enqueue((copy, command));
+            var (copy, link) = Prepare(descriptor);
+            try { link.Target = InScope(Scope, () => Decode(copy)); }
+            catch { _links.Remove(copy.Id); throw; }
+            _pending.Enqueue((copy, link));
         }
     }
+
+    private (StorageCommandDescriptor, StorageCommandLink) Prepare(StorageCommandDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(descriptor.Codec);
+        var copy = descriptor with { Payload = descriptor.Payload.Clone() };
+        var link = new StorageCommandLink(copy.Id);
+        _links.Add(copy.Id, link);
+        return (copy, link);
+    }
+
+    private void Stage(StorageCommandDescriptor descriptor) => _pending.Enqueue(Prepare(descriptor));
+
+    private ICommand Decode(StorageCommandDescriptor descriptor) =>
+        IoC.Resolve<IStorageCommandCodec>("Storage.Commands." + descriptor.Codec).Decode(descriptor.Payload, Repository);
 
     public bool TryExecuteNext()
     {
         lock (_gate)
         {
             if (_migrating || _retired || !_pending.TryDequeue(out var entry)) return false;
+            _links.Remove(entry.Descriptor.Id);
             new InSeparateScopeCommand(entry.Command, Scope).Execute();
             return true;
         }
@@ -114,6 +133,7 @@ public sealed class StorageGameSession
                 foreach (var entry in _pending.Skip(prefix)) destination.Enqueue(entry.Descriptor);
                 _retired = true;
                 _pending.Clear();
+                _links.Clear();
                 return destination;
             }
         }

@@ -7,6 +7,68 @@ namespace SpaceBattle.Tests;
 public sealed class StorageSessionTransferTests : IocFixture
 {
     [Fact]
+    public void RestoresRuntimeScopeAndSharedForwardCommandLink()
+    {
+        var first = Guid.NewGuid(); var second = Guid.NewGuid();
+        var parent = Parent(10);
+        new InSeparateScopeCommand(new ActionCommand(() => IoC.Resolve<ICommand>("IoC.Register", "Storage.Profiles.links", _ => new LinkProfile()).Execute()), parent).Execute();
+        var seed = new StorageSnapshot("links", 8, [new("actor", [new("active", "command-link", JsonSerializer.SerializeToElement(second))])],
+            [new("invoke", JsonSerializer.SerializeToElement(second)) { Id = first }, new("step", JsonSerializer.SerializeToElement(0)) { Id = second }]);
+        var source = StorageGameSession.Restore(JsonSerializer.SerializeToUtf8Bytes(seed), parent);
+        var invalid = seed with { Pending = [seed.Pending[0] with { Codec = "premature" }, seed.Pending[1]] };
+        Assert.Throws<InvalidOperationException>(() => StorageGameSession.Restore(JsonSerializer.SerializeToUtf8Bytes(invalid), parent));
+        var bytes = source.Save();
+        Assert.DoesNotContain("runtimeScope", System.Text.Encoding.UTF8.GetString(bytes));
+        var restored = StorageGameSession.Restore(bytes, parent);
+        var actor = restored.Entities.Retrieve("actor");
+        Assert.Same(restored.Scope, actor.GetProperty("runtimeScope"));
+        Assert.NotSame(source.Scope, restored.Scope);
+        var link = Assert.IsType<StorageCommandLink>(actor.GetProperty("active"));
+        Assert.Equal(second, link.Id);
+        Assert.NotSame(source.Entities.Retrieve("actor").GetProperty("active"), link);
+        Assert.True(restored.TryExecuteNext());
+        Assert.Equal(1, actor.GetProperty("count"));
+        Assert.True(restored.TryExecuteNext());
+        Assert.Equal(2, actor.GetProperty("count"));
+        Assert.Throws<KeyNotFoundException>(() => restored.Enqueue(new("invoke", JsonSerializer.SerializeToElement(second))));
+    }
+
+    private sealed class LinkProfile : IStorageProfile
+    {
+        public IReadOnlyDictionary<string, string> GetProperties(string entityId) => new Dictionary<string, string> { ["active"] = "command-link" };
+        public void Configure() => new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
+        {
+            ["Storage.Values.command-link"] = _ => new StorageCommandLinkCodec(),
+            ["Storage.Commands.invoke"] = _ => new LinkCodec(),
+            ["Storage.Commands.premature"] = _ => new LinkCodec(true),
+            ["Storage.Commands.step"] = _ => new StepCodec()
+        }).Execute();
+        public void RestoreRuntimeProperties(string entityId, IGameItem item)
+        {
+            item.SetProperty("runtimeScope", IoC.Resolve<Scope>("Scopes.Current"));
+            item.SetProperty("count", 0);
+        }
+    }
+
+    private sealed class LinkCodec(bool premature = false) : IStorageCommandCodec
+    {
+        public ICommand Decode(JsonElement payload, IGameEntityReader entities)
+        {
+            var link = IoC.Resolve<StorageCommandLink>("Storage.CommandLink", payload.GetGuid());
+            if (premature) link.Execute();
+            return link;
+        }
+    }
+
+    private sealed class StepCodec : IStorageCommandCodec
+    {
+        public ICommand Decode(JsonElement payload, IGameEntityReader entities) => new ActionCommand(() =>
+        {
+            var actor = entities.Retrieve("actor");
+            actor.SetProperty("count", (int)actor.GetProperty("count") + 1);
+        });
+    }
+    [Fact]
     public void SaveRestoreRebuildsReferencesAndRunsPendingCommandWithDestinationRules()
     {
         var originalScope = IoC.Resolve<Scope>("Scopes.Current");
