@@ -24,10 +24,19 @@ public sealed class WebSocketMessageHandler
                     if (payload.Length + frame.Count > _context.MaximumMessageBytes) throw new System.IO.InvalidDataException("Message too large.");
                     payload.Write(buffer, 0, frame.Count);
                 } while (!frame.EndOfMessage);
-                _context.Coordinator.Accept(_context.Serializer.Deserialize<AgentActionMessage>(payload.ToArray()));
+                var message = _context.Serializer.Deserialize<AgentActionMessage>(payload.ToArray());
+                if (string.IsNullOrWhiteSpace(message.GameId) || string.IsNullOrWhiteSpace(message.AgentId) ||
+                    message.Generation < 0 || string.IsNullOrWhiteSpace(message.CommandKey) || message.Arguments is null)
+                    throw new InvalidDataException("Required action fields are missing or invalid.");
+                _context.Coordinator.Accept(message);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (UnauthorizedAccessException ex)
+        {
+            _context.Socket.Abort();
+            _context.Disconnected(ex);
+        }
         catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException)
         {
             _context.Socket.Abort();

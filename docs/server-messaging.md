@@ -15,8 +15,10 @@ JSON/WebSocket и координация ответов поколения.
 - Core/Messaging/IWebSocketMessageContext.cs
 - Core/Messaging/JsonMessageSerializer.cs
 - Core/Messaging/RegisterMessagingDependenciesCommand.cs
+- Core/Messaging/TrustedAgentActionRouter.cs
 - Core/Messaging/WebSocketMessageHandler.cs
 - Tests/Messaging/MessagingArchitectureTests.cs
+- Tests/Messaging/GenerationRoutingTests.cs
 - Tests/Messaging/MessagingConcurrencyTests.cs
 - Tests/Messaging/MessagingTests.cs
 - Tests/Messaging/WebSocketBoundaryTests.cs
@@ -26,7 +28,7 @@ JSON/WebSocket и координация ответов поколения.
 AgentActionMessage, AgentTurnCoordinator, GameGenerationState, GameStateSnapshot, IAgentActionRouter, IAgentTurnCoordinator, IGenerationValidator, IMessageSerializer, IWebSocketMessageContext, JsonMessageSerializer, RegisterMessagingDependenciesCommand, WebSocketMessageHandler.
 
 ## 4. Выполнение и решения аудита
-IWebSocketMessageContext зависит от IAgentTurnCoordinator. Координатор и GenerationState защищены lock; Route внутри lock должен быть коротким enqueue без обратных блокировок. Lazy coordinator один на регистрацию в Scope, wiring резолвится в Scope регистрации. Lazy сохраняет ошибку wiring — нужна новая регистрация. ThreadLocal не переносится через async; router ставит работу в игровой Scope. Нет доверенной аутентификации userId и durable exactly-once; повторная проверка поколения/идемпотентность при применении обязательны.
+Хост создаёт `TrustedAgentActionRouter` с доверенными ID игры и агента из аутентифицированной сессии и явным списком фабрик команд, затем передаёт его как `Messaging.Router`. Ключ клиента не разрешается напрямую через IoC. Координатор и очередь применения должны использовать один `IGenerationValidator`. Проверка поколения, дедупликация в координаторе и enqueue сериализованы с `Advance`; воркер повторно проверяет поколение под той же блокировкой перед выполнением. `Receive` должен быть коротким, неблокирующим и не выполнять команду сам. Команда не должна ждать операции, которой нужна та же блокировка. Дедупликация — в памяти одного координатора по игре, поколению и агенту, не durable exactly-once. Общий барьер и перенос с буферизацией пока не реализованы.
 
 ## 5. IoC и Scope
 Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
@@ -46,8 +48,9 @@ ThreadLocal не распространяется через await. Общая �
 - `Scopes.Current`
 
 ## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 77; 202/202; 120/120.
+07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 99; 275/275; 152/152.
+Сценарии: гонка enqueue/Advance, устаревшая команда в очереди, подмена идентичности, запрет недоступного ключа, некорректный DTO и отдельный отказ авторизации.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
 Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,

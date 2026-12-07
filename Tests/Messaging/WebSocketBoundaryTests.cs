@@ -72,6 +72,54 @@ public class WebSocketBoundaryTests
     }
 
     [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"GameId\":\"game\"}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":-1}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":1}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":1,\"CommandKey\":\"Move\"}")]
+    public async Task IncompleteDtoIsRejectedBeforeRouting(string json)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+        var socket = new Mock<WebSocket>();
+        socket.SetupGet(x => x.State).Returns(WebSocketState.Open);
+        socket.Setup(x => x.ReceiveAsync(It.IsAny<ArraySegment<byte>>(), It.IsAny<CancellationToken>()))
+            .Returns((ArraySegment<byte> buffer, CancellationToken _) =>
+            {
+                bytes.AsSpan().CopyTo(buffer.AsSpan());
+                return Task.FromResult(new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, true));
+            });
+        var context = Context(socket);
+        await new WebSocketMessageHandler(context.Object).RunAsync(CancellationToken.None);
+        context.VerifyGet(x => x.Coordinator, Times.Never);
+        socket.Verify(x => x.Abort(), Times.Once);
+        context.Verify(x => x.Disconnected(It.IsAny<InvalidDataException>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AuthorizationFailureIsReportedSeparatelyFromProtocolFailure()
+    {
+        var message = new AgentActionMessage("game", "agent", 1, "Move", new Dictionary<string, System.Text.Json.JsonElement>());
+        var bytes = new JsonMessageSerializer().Serialize(message);
+        var socket = new Mock<WebSocket>();
+        socket.SetupGet(x => x.State).Returns(WebSocketState.Open);
+        socket.Setup(x => x.ReceiveAsync(It.IsAny<ArraySegment<byte>>(), It.IsAny<CancellationToken>()))
+            .Returns((ArraySegment<byte> buffer, CancellationToken _) =>
+            {
+                bytes.AsSpan().CopyTo(buffer.AsSpan());
+                return Task.FromResult(new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, true));
+            });
+        var failure = new UnauthorizedAccessException();
+        var coordinator = new Mock<IAgentTurnCoordinator>();
+        coordinator.Setup(x => x.Accept(It.IsAny<AgentActionMessage>())).Throws(failure);
+        var context = Context(socket);
+        context.SetupGet(x => x.Coordinator).Returns(coordinator.Object);
+        await new WebSocketMessageHandler(context.Object).RunAsync(CancellationToken.None);
+
+        socket.Verify(x => x.Abort(), Times.Once);
+        context.Verify(x => x.Disconnected(failure), Times.Once);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     public async Task InvalidLimitThrows(int limit)
