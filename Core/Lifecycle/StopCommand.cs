@@ -12,8 +12,8 @@ public class StopCommand : ICommand
 
     public void Execute()
     {
-        var active = _stoppable.ActiveCommand
-            ?? throw new InvalidOperationException("Long-running command has not been started.");
+        var active = _stoppable.ActiveCommand;
+        if (active is null) return;
 
         var replacement = _stoppable.ReplacementCommand;
         ArgumentNullException.ThrowIfNull(replacement);

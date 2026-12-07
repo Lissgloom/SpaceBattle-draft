@@ -1,6 +1,5 @@
 namespace SpaceBattle.Lib;
 
-// All executions and lifecycle changes belong to the same actor.
 public sealed class RepeaterCommand : ICommand
 {
     private readonly ICommand _step;
@@ -13,7 +12,7 @@ public sealed class RepeaterCommand : ICommand
         ArgumentNullException.ThrowIfNull(step);
         ArgumentNullException.ThrowIfNull(receiver);
         ArgumentNullException.ThrowIfNull(entry);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(repetitions);
+        ArgumentOutOfRangeException.ThrowIfNegative(repetitions);
         _step = step;
         _receiver = receiver;
         _entry = entry;

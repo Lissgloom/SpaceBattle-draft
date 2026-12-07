@@ -7,6 +7,18 @@ namespace SpaceBattle.Tests;
 public sealed class RepeaterLifecycleTests
 {
     [Fact]
+    public void ZeroDoesNotExecuteOrScheduleAndNegativeIsRejected()
+    {
+        var step = new Mock<ICommand>(MockBehavior.Strict);
+        var queue = new TestReceiver();
+        var entry = new CommandInjectableCommand();
+        new RepeaterCommand(step.Object, queue, entry, 0).Execute();
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RepeaterCommand(step.Object, queue, entry, -1));
+        Assert.Empty(queue.Pending);
+        step.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public void RunsAcrossQueueTurnsUntilStoppedInConstantTime()
     {
         var queue = new TestReceiver();

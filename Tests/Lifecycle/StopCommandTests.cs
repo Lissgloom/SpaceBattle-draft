@@ -22,7 +22,9 @@ public class StopCommandTests
         stoppable.SetupProperty(s => s.ActiveCommand, injectableMock.Object);
         stoppable.SetupGet(s => s.ReplacementCommand).Returns(replacement);
 
-        new StopCommand(stoppable.Object).Execute();
+        var stop = new StopCommand(stoppable.Object);
+        stop.Execute();
+        stop.Execute();
 
         injectableMock.Verify(i => i.Inject(replacement), Times.Once());
         Assert.Null(stoppable.Object.ActiveCommand);
@@ -30,13 +32,15 @@ public class StopCommandTests
     }
 
     [Fact]
-    public void Execute_ThrowsInvalidOperationException_WhenCommandNotStarted()
+    public void Execute_DoesNothing_WhenCommandNotStarted()
     {
         var stoppable = new Mock<IStoppable>();
         stoppable.SetupProperty(s => s.ActiveCommand, (ICommandInjectable?)null);
         stoppable.SetupGet(s => s.ReplacementCommand).Returns(new EmptyCommand());
 
-        Assert.Throws<InvalidOperationException>(() => new StopCommand(stoppable.Object).Execute());
+        new StopCommand(stoppable.Object).Execute();
+        stoppable.VerifyGet(s => s.ReplacementCommand, Times.Never);
+        Assert.Null(stoppable.Object.ActiveCommand);
     }
 
     [Fact]
