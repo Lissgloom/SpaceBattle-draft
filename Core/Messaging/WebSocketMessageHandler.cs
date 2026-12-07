@@ -3,8 +3,14 @@ namespace SpaceBattle.Lib;
 public sealed class WebSocketMessageHandler
 {
     private readonly IWebSocketMessageContext _context;
+    private readonly IMessageHandlingObserver? _observer;
     private readonly SemaphoreSlim _receiveGate = new(1, 1);
-    public WebSocketMessageHandler(IWebSocketMessageContext context) { ArgumentNullException.ThrowIfNull(context); _context = context; }
+    public WebSocketMessageHandler(IWebSocketMessageContext context, IMessageHandlingObserver? observer = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _context = context;
+        _observer = observer;
+    }
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         await _receiveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -28,17 +34,20 @@ public sealed class WebSocketMessageHandler
                 if (string.IsNullOrWhiteSpace(message.GameId) || string.IsNullOrWhiteSpace(message.AgentId) ||
                     message.Generation < 0 || string.IsNullOrWhiteSpace(message.CommandKey) || message.Arguments is null)
                     throw new InvalidDataException("Required action fields are missing or invalid.");
-                _context.Coordinator.Accept(message);
+                var result = _context.Coordinator.Handle(message);
+                _observer?.Report(result);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (UnauthorizedAccessException ex)
         {
+            _observer?.Report(MessageHandlingResult.RejectedUnauthorized);
             _context.Socket.Abort();
             _context.Disconnected(ex);
         }
         catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException)
         {
+            _observer?.Report(MessageHandlingResult.RejectedInvalidPayload);
             _context.Socket.Abort();
             _context.Disconnected(ex);
         }

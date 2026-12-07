@@ -33,7 +33,7 @@ public sealed class ProxyBarrierScenarioTests
         var active = new TurnProxy(game, "AgentA", new BarrierTurnCoordinator(agentA, first));
         Assert.True(active.Play(generation));
         Assert.Single(queue.Commands);
-        Assert.False(first.Record(generation, "AgentA")); // Already counted by the coordinator.
+        Assert.False(first.Record(generation, "AgentA"));
         clock.Advance(timeout - TimeSpan.FromTicks(1));
         Assert.False(first.Completion.IsCompleted);
         Assert.Equal(0, Volatile.Read(ref wakes));
@@ -79,7 +79,6 @@ public sealed class ProxyBarrierScenarioTests
         public void Receive(ICommand command) => Commands.Enqueue(command);
     }
 
-    // WaitAsync requests a one-shot timer. Advance fires it synchronously at the exact deadline.
     private sealed class TurnClock : TimeProvider
     {
         private long _ticks;

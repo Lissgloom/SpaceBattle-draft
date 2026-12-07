@@ -26,6 +26,60 @@ public class WebSocketBoundaryTests
         return context;
     }
 
+    [Theory]
+    [InlineData(MessageHandlingResult.Accepted)]
+    [InlineData(MessageHandlingResult.RejectedStaleGeneration)]
+    [InlineData(MessageHandlingResult.RejectedDuplicate)]
+    [InlineData(MessageHandlingResult.RejectedBufferFull)]
+    [InlineData(MessageHandlingResult.RejectedQuarantineClosed)]
+    [InlineData(MessageHandlingResult.RejectedByCoordinator)]
+    public async Task DispatchReportsRouteOutcomeWithoutAborting(MessageHandlingResult expected)
+    {
+        var state = new GameGenerationState();
+        state.Advance("game", 1);
+        var route = new AgentTurnCoordinator(state, new Mock<IAgentActionRouter>().Object);
+        var packet = new AgentActionMessage("game", "agent", 1, "Move", new Dictionary<string, System.Text.Json.JsonElement>());
+        IAgentTurnCoordinator coordinator = route;
+        switch (expected)
+        {
+            case MessageHandlingResult.RejectedStaleGeneration: state.Advance("game", 2); break;
+            case MessageHandlingResult.RejectedDuplicate: Assert.True(route.Accept(packet)); break;
+            case MessageHandlingResult.RejectedBufferFull:
+                var buffer = new AgentMigrationBuffer(route, 1);
+                buffer.BeginMigration();
+                Assert.True(buffer.Accept(packet));
+                coordinator = buffer;
+                break;
+            case MessageHandlingResult.RejectedQuarantineClosed:
+                var oldRoute = new AgentMigrationBuffer(route, 1);
+                var clock = new Mock<TimeProvider>();
+                clock.SetupGet(x => x.TimestampFrequency).Returns(TimeSpan.TicksPerSecond);
+                clock.SetupSequence(x => x.GetTimestamp()).Returns(0).Returns(2);
+                oldRoute.BeginMigration(TimeSpan.FromTicks(1), clock.Object);
+                coordinator = oldRoute;
+                break;
+            case MessageHandlingResult.RejectedByCoordinator:
+                coordinator = new Mock<IAgentTurnCoordinator>().Object;
+                break;
+        }
+        var bytes = new JsonMessageSerializer().Serialize(packet);
+        var socket = new Mock<WebSocket>();
+        socket.SetupSequence(x => x.State).Returns(WebSocketState.Open).Returns(WebSocketState.Closed);
+        socket.Setup(x => x.ReceiveAsync(It.IsAny<ArraySegment<byte>>(), It.IsAny<CancellationToken>()))
+            .Returns((ArraySegment<byte> buffer, CancellationToken _) =>
+            {
+                bytes.AsSpan().CopyTo(buffer.AsSpan());
+                return Task.FromResult(new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, true));
+            });
+        var context = Context(socket);
+        context.SetupGet(x => x.Coordinator).Returns(coordinator);
+        var observer = new Mock<IMessageHandlingObserver>(MockBehavior.Strict);
+        observer.Setup(x => x.Report(expected));
+        await new WebSocketMessageHandler(context.Object, observer.Object).RunAsync(CancellationToken.None);
+        observer.Verify(x => x.Report(expected), Times.Once);
+        socket.Verify(x => x.Abort(), Times.Never);
+    }
+
     [Fact]
     public async Task CloseReceivedSendsCloseOutput()
     {
@@ -50,7 +104,9 @@ public class WebSocketBoundaryTests
         socket.Setup(x => x.ReceiveAsync(It.IsAny<ArraySegment<byte>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WebSocketReceiveResult(0, binary ? WebSocketMessageType.Binary : WebSocketMessageType.Text, true));
         var context = Context(socket);
-        await new WebSocketMessageHandler(context.Object).RunAsync(CancellationToken.None);
+        var observer = new Mock<IMessageHandlingObserver>();
+        await new WebSocketMessageHandler(context.Object, observer.Object).RunAsync(CancellationToken.None);
+        observer.Verify(x => x.Report(MessageHandlingResult.RejectedInvalidPayload), Times.Once);
         socket.Verify(x => x.Abort(), Times.Once);
         context.Verify(x => x.Disconnected(It.Is<Exception>(e => binary ? e is InvalidDataException : e is System.Text.Json.JsonException)), Times.Once);
     }
@@ -95,8 +151,10 @@ public class WebSocketBoundaryTests
         context.Verify(x => x.Disconnected(It.IsAny<InvalidDataException>()), Times.Once);
     }
 
-    [Fact]
-    public async Task AuthorizationFailureIsReportedSeparatelyFromProtocolFailure()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuthorizationFailureIsReportedSeparatelyFromProtocolFailure(bool observe)
     {
         var message = new AgentActionMessage("game", "agent", 1, "Move", new Dictionary<string, System.Text.Json.JsonElement>());
         var bytes = new JsonMessageSerializer().Serialize(message);
@@ -113,7 +171,9 @@ public class WebSocketBoundaryTests
         coordinator.Setup(x => x.Accept(It.IsAny<AgentActionMessage>())).Throws(failure);
         var context = Context(socket);
         context.SetupGet(x => x.Coordinator).Returns(coordinator.Object);
-        await new WebSocketMessageHandler(context.Object).RunAsync(CancellationToken.None);
+        var observer = observe ? new Mock<IMessageHandlingObserver>() : null;
+        await new WebSocketMessageHandler(context.Object, observer?.Object).RunAsync(CancellationToken.None);
+        observer?.Verify(x => x.Report(MessageHandlingResult.RejectedUnauthorized), Times.Once);
 
         socket.Verify(x => x.Abort(), Times.Once);
         context.Verify(x => x.Disconnected(failure), Times.Once);

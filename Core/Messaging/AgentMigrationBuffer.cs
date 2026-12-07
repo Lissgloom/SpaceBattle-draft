@@ -1,7 +1,6 @@
 namespace SpaceBattle.Lib;
 
-// One instance per authenticated ingress route. Downstream Accept must not wait on this buffer.
-public sealed class AgentMigrationBuffer : IAgentTurnCoordinator
+public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
 {
     private readonly object _gate = new();
     private readonly Queue<AgentActionMessage> _pending = new();
@@ -52,16 +51,18 @@ public sealed class AgentMigrationBuffer : IAgentTurnCoordinator
 
     private bool WindowIsOpen() => _clock is not null && _clock.GetElapsedTime(_started) < _window;
 
-    public bool Accept(AgentActionMessage message)
+    public bool Accept(AgentActionMessage message) => Handle(message) == MessageHandlingResult.Accepted;
+
+    public MessageHandlingResult Handle(AgentActionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
         lock (_gate)
         {
-            if (_closed || (_clock is not null && !WindowIsOpen())) return false;
-            if (!_migrating) return _destination.Accept(message);
-            if (_pending.Count == _capacity) return false;
+            if (_closed || (_clock is not null && !WindowIsOpen())) return MessageHandlingResult.RejectedQuarantineClosed;
+            if (!_migrating) return _destination.Handle(message);
+            if (_pending.Count == _capacity) return MessageHandlingResult.RejectedBufferFull;
             _pending.Enqueue(message.Snapshot());
-            return true;
+            return MessageHandlingResult.Accepted;
         }
     }
 
@@ -72,10 +73,14 @@ public sealed class AgentMigrationBuffer : IAgentTurnCoordinator
         {
             if (!_migrating) throw new InvalidOperationException("No migration is in progress.");
             if (WindowIsOpen()) throw new InvalidOperationException("The quarantine window is still open.");
+            _closed = true;
             int accepted = 0;
             while (_pending.TryPeek(out var message))
             {
-                if (destination.Accept(message)) accepted++;
+                var result = destination.Handle(message);
+                if (result == MessageHandlingResult.Accepted) accepted++;
+                if (result is MessageHandlingResult.RejectedBufferFull or MessageHandlingResult.RejectedQuarantineClosed)
+                    throw new InvalidOperationException($"Replay could not reach its destination: {result}.");
                 _pending.Dequeue();
             }
             _destination = destination;

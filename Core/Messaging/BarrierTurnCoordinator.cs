@@ -1,7 +1,6 @@
 namespace SpaceBattle.Lib;
 
-// Install downstream of the migration buffer so that buffered packets do not count as replies.
-public sealed class BarrierTurnCoordinator : IAgentTurnCoordinator
+public sealed class BarrierTurnCoordinator : IDiagnosticAgentTurnCoordinator
 {
     private readonly IAgentTurnCoordinator _destination;
     private readonly AgentResponseBarrier _barrier;
@@ -14,11 +13,13 @@ public sealed class BarrierTurnCoordinator : IAgentTurnCoordinator
         _barrier = barrier;
     }
 
-    public bool Accept(AgentActionMessage message)
+    public bool Accept(AgentActionMessage message) => Handle(message) == MessageHandlingResult.Accepted;
+
+    public MessageHandlingResult Handle(AgentActionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (!_destination.Accept(message)) return false;
-        _barrier.Record(message.Generation, message.AgentId);
-        return true;
+        var result = _destination.Handle(message);
+        if (result == MessageHandlingResult.Accepted) _barrier.Record(message.Generation, message.AgentId);
+        return result;
     }
 }

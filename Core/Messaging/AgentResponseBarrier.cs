@@ -26,7 +26,6 @@ public sealed class AgentResponseBarrier
         Completion = WaitAndWakeAsync(timeout, clock, wake);
     }
 
-    // True means all replies arrived; false means timeout. Wake may fail and fault this task.
     public Task<bool> Completion { get; }
 
     public bool Record(long generation, string agent)

@@ -1,6 +1,5 @@
 namespace SpaceBattle.Lib;
 
-// Constructed by the host for an authenticated session, not from the incoming message.
 public sealed class TrustedAgentActionRouter : IAgentActionRouter
 {
     private readonly string _gameId;
@@ -40,7 +39,6 @@ public sealed class TrustedAgentActionRouter : IAgentActionRouter
             !_actions.TryGetValue(message.CommandKey, out var factory))
             throw new UnauthorizedAccessException("The session cannot route this action.");
 
-        // Capture arguments before crossing the queue boundary. Build the action in the worker's scope.
         var snapshot = message.Snapshot();
         _receiver.Receive(new ActionCommand(() => _generations.RunIfCurrent(_gameId, snapshot.Generation, () =>
         {
