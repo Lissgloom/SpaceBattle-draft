@@ -25,7 +25,9 @@ public static class CollisionsBroadphaseRegistration
 {
     public static ICommand Create() => new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
     {
-        ["Collisions.SpatialGrid.Create"] = args => new SpatialGridIndex((int)args[0], (int)args[1]),
+        ["Collisions.SpatialGrid.Create"] = args => args.Length == 3
+            ? new SpatialGridIndex((int)args[0], (int)args[1], (int)args[2])
+            : new SpatialGridIndex((int)args[0], (int)args[1]),
         ["Collisions.Broadphase.Check"] = args => new CheckCollisionsCommand(
             new SpatialCollisionCheckContext((ICollisionCheckable)args[0], (ICollisionCandidateProvider)args[1]))
     });

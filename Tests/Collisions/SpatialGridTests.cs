@@ -110,4 +110,45 @@ public sealed class SpatialGridTests : IocFixture
         public string Form => "form";
         public Vector Velocity => new(new int[Position.Dimension]);
     }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ConfiguredDistanceVisitsTwoRingsWithoutInspectingFarObjects(int dimension)
+    {
+        CollisionsBroadphaseRegistration.Create().Execute();
+        var grid = IoC.Resolve<SpatialGridIndex>("Collisions.SpatialGrid.Create", dimension, 10, 11);
+        var origin = new int[dimension]; origin[0] = 9;
+        var near = new int[dimension]; near[0] = 20;
+        var target = new Body(new Point(origin));
+        var candidate = new Body(new Point(near));
+        grid.Upsert(target);
+        grid.Upsert(candidate);
+        var distant = Enumerable.Range(1, 100).Select(i =>
+        {
+            var coords = new int[dimension]; coords[0] = checked(i * 100);
+            var mock = new Mock<ICollisionObject>(MockBehavior.Strict);
+            mock.SetupGet(x => x.Position).Returns(new Point(coords));
+            grid.Upsert(mock.Object);
+            return mock;
+        }).ToArray();
+        Assert.Same(candidate, Assert.Single(grid.GetCandidates(target)));
+        Assert.Same(target, Assert.Single(grid.GetCandidates(candidate)));
+        foreach (var mock in distant) mock.VerifyGet(x => x.Position, Times.Once);
+    }
+
+    [Fact]
+    public void ZeroDistanceUsesOnlyCurrentCellAndExcessiveNeighborhoodIsRejected()
+    {
+        var grid = new SpatialGridIndex(1, 10, 0);
+        var target = new Body(new Point(9));
+        var sameCell = new Body(new Point(8));
+        grid.Upsert(target);
+        grid.Upsert(sameCell);
+        grid.Upsert(new Body(new Point(10)));
+        Assert.Same(sameCell, Assert.Single(grid.GetCandidates(target)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SpatialGridIndex(1, 10, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SpatialGridIndex(1, 1, int.MaxValue));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SpatialGridIndex(11, 1, 1));
+    }
 }

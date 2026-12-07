@@ -14,15 +14,29 @@ public interface ISpatialGridWriter
 // Worker-owned index. Publish position changes with Upsert before checking collisions.
 public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGridWriter
 {
+    private const int MaxVisitedCells = 65_536;
     private readonly int _dimension;
     private readonly int _cellSize;
+    private readonly long _radius;
     private readonly Dictionary<string, HashSet<ICollisionObject>> _cells = new(StringComparer.Ordinal);
     private readonly Dictionary<ICollisionObject, string> _locations = new(ReferenceEqualityComparer.Instance);
 
-    public SpatialGridIndex(int dimension, int cellSize)
+    public SpatialGridIndex(int dimension, int cellSize) : this(dimension, cellSize, cellSize) { }
+
+    public SpatialGridIndex(int dimension, int cellSize, int searchDistance)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dimension);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellSize);
+        ArgumentOutOfRangeException.ThrowIfNegative(searchDistance);
+        _radius = ((long)searchDistance + cellSize - 1) / cellSize;
+        var width = 2 * _radius + 1;
+        long cells = 1;
+        for (var axis = 0; axis < dimension; axis++)
+        {
+            if (cells > MaxVisitedCells / width)
+                throw new ArgumentOutOfRangeException(nameof(searchDistance), "The neighborhood exceeds the cell budget.");
+            cells *= width;
+        }
         _dimension = dimension;
         _cellSize = cellSize;
     }
@@ -59,9 +73,9 @@ public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGrid
     public IReadOnlyCollection<ICollisionObject> GetCandidates(ICollisionObject target)
     {
         var center = Coordinates(target);
-        var neighbor = center.Select(value => value - 1).ToArray();
+        var neighbor = center.Select(value => value - _radius).ToArray();
         var result = new List<ICollisionObject>();
-        // Base-three odometer: visit only adjacent keys, without recursion or a 3^d counter.
+        // Enumerate only the bounded neighborhood; all coordinates and offsets fit in long.
         while (true)
         {
             if (_cells.TryGetValue(Key(neighbor), out var bucket))
@@ -69,9 +83,9 @@ public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGrid
                     if (!ReferenceEquals(target, item)) result.Add(item);
 
             int axis = 0;
-            while (neighbor[axis] == center[axis] + 1)
+            while (neighbor[axis] == center[axis] + _radius)
             {
-                neighbor[axis] = center[axis] - 1;
+                neighbor[axis] = center[axis] - _radius;
                 if (++axis == _dimension) return result;
             }
             neighbor[axis]++;
