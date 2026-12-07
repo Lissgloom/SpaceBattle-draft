@@ -7,6 +7,29 @@ namespace SpaceBattle.Tests;
 public class MacroCommandTests
 {
     [Fact]
+    public void ExecuteUsesOriginalSequenceAfterCallerMutatesList()
+    {
+        var ran = false;
+        var source = new List<ICommand> { new ActionCommand(() => ran = true) };
+        var macro = new MacroCommand(source);
+        source.Clear();
+        source.Add(new ActionCommand(() => throw new InvalidOperationException()));
+
+        macro.Execute();
+
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public void ConstructorRejectsNullElementWithoutExecutingEarlierCommands()
+    {
+        var ran = false;
+        Assert.Throws<ArgumentException>("commands", () =>
+            new MacroCommand([new ActionCommand(() => ran = true), null!]));
+        Assert.False(ran);
+    }
+
+    [Fact]
     public void Execute_RunsAllCommandsInOrder()
     {
         var order = new List<int>();
