@@ -164,6 +164,16 @@ public sealed class GameScheduler
             }
         }
 
+        internal bool TryReceiveForwarded(ICommand command)
+        {
+            lock (_owner._gate)
+            {
+                if (_owner._stopping || !Mailbox.TryPushForwarded(command)) return false;
+                _owner.Offer(this);
+                return true;
+            }
+        }
+
         public void Pause()
         {
             lock (_owner._gate)

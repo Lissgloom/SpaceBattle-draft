@@ -33,6 +33,17 @@ public sealed class BoundedCommandQueue : ICommandContainer, ICommandReceiver, I
         lock (_gate) return _queue.Dequeue();
     }
 
+    internal bool TryPushForwarded(ICommand command)
+    {
+        lock (_gate)
+        {
+            if (_closed || _queue.Count == _capacity) return false;
+            _queue.Enqueue(command);
+            Monitor.Pulse(_gate);
+            return true;
+        }
+    }
+
     public ICommand? TakeUntilClosed()
     {
         lock (_gate)
