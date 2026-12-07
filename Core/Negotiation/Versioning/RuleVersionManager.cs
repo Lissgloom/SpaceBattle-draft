@@ -1,7 +1,7 @@
 using SpaceBattle.Lib.Negotiation.Schema;
 using SpaceBattle.Lib.Negotiation.Validation;
 namespace SpaceBattle.Lib.Negotiation.Versioning;
-public sealed class RuleVersionManager : IRuleVersionManager
+public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmission
 {
     private readonly IRuleValidator _validator;
     private RuleVersion _currentVersion;
@@ -12,6 +12,13 @@ public sealed class RuleVersionManager : IRuleVersionManager
         _currentVersion = new RuleVersion(initialSchema);
     }
     public RuleVersion Current => _currentVersion;
+    public RuleVersion RequireConfirmed(int expectedVersion)
+    {
+        var current = Current;
+        if (current.Version != expectedVersion || !current.IsConfirmed)
+            throw new InvalidOperationException("Starting a game requires the current confirmed rules version.");
+        return current;
+    }
     private void Validate(RuleSet schema)
     {
         ArgumentNullException.ThrowIfNull(schema);

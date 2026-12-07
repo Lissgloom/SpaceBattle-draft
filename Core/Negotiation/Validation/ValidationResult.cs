@@ -12,7 +12,7 @@ public sealed class ValidationResult
 
     private ValidationResult(IReadOnlyList<string> errors) => Errors = errors;
 
-    public static ValidationResult Valid { get; } = new(Array.Empty<string>());
+    public static ValidationResult Valid => new(Array.Empty<string>());
 
     public static ValidationResult Failed(IEnumerable<string> errors) => new(errors.ToList().AsReadOnly());
 }

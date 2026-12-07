@@ -38,13 +38,12 @@ namespace SpaceBattle.Tests.Negotiation
         }
 
         [Fact]
-        public void SetProperty_ThrowsNotImplemented()
+        public void AdapterExposesOnlyReadOnlyContract()
         {
             var schema = new RuleSetBuilder().Build(1);
-            var adapter = new RuleSetAdapter(schema);
-
-            Assert.Throws<System.NotSupportedException>(() =>
-                adapter.SetProperty("Key", "Value"));
+            SpaceBattle.Lib.IReadOnlyGameItem adapter = new RuleSetAdapter(schema);
+            Assert.Equal(1, adapter.GetProperty("SchemaVersion"));
+            Assert.IsNotAssignableFrom<SpaceBattle.Lib.IGameItem>(adapter);
         }
     }
 }

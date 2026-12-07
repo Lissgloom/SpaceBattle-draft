@@ -167,7 +167,7 @@ public class RulesSchemaTests
         var b = Parse(Valid);
 
         Assert.Equal(b.RuleSet!.ToCanonicalText(), a.RuleSet!.ToCanonicalText());
-        Assert.Equal("SchemaVersion=1\nHasWeapon=true\nProjectileDamage=10\nProjectileSpeed=5", a.RuleSet.ToCanonicalText());
+        Assert.Equal("SpaceBattle.Rules/1;1:19:HasWeapon1:37:boolean4:true16:ProjectileDamage1:07:integer2:1015:ProjectileSpeed1:16:number1:5", a.RuleSet.ToCanonicalText());
     }
 
     [Fact]

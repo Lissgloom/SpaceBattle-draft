@@ -1,5 +1,6 @@
 namespace SpaceBattle.Lib.Negotiation.Schema;
-// Codecs and their payloads must be immutable; custom definitions supply their codec.
+// Codecs and their payloads must be immutable. TypeId names a stable format; Format must
+// be deterministic and distinguish all semantically different values of that format.
 public interface IRuleValueCodec
 {
     string TypeId { get; }

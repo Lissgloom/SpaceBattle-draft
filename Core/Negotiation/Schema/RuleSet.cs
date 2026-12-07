@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Linq;
+using System.Globalization;
+using System.Text;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
@@ -25,7 +26,21 @@ public sealed class RuleSet
 
     public bool TryGet(string key, out RuleValue value) => Values.TryGetValue(key, out value);
 
-    // Каноническая запись: "Key=value" по одной на строку, в порядке ключей. Основа для сравнения версий.
-    public string ToCanonicalText() =>
-        "SchemaVersion=" + SchemaVersion + "\n" + string.Join("\n", Values.Select(kv => $"{kv.Key}={kv.Value}"));
+    // Fields are length-prefixed in UTF-16 code units, independent of separators in user text.
+    public string ToCanonicalText()
+    {
+        var text = new StringBuilder("SpaceBattle.Rules/1;");
+        AppendField(text, SchemaVersion.ToString(CultureInfo.InvariantCulture));
+        foreach (var (key, value) in Values)
+        {
+            AppendField(text, key);
+            AppendField(text, ((int)value.Kind).ToString(CultureInfo.InvariantCulture));
+            AppendField(text, value.Codec.TypeId);
+            AppendField(text, value.Codec.Format(value));
+        }
+        return text.ToString();
+    }
+
+    private static void AppendField(StringBuilder text, string value) =>
+        text.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value);
 }

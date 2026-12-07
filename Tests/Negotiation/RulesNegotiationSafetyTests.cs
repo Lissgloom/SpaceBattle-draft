@@ -85,8 +85,21 @@ public class RulesNegotiationSafetyTests
         var rules = result.RuleSet!;
         Assert.Equal("Space Battle", rules.Values["Title"].ToString());
         Assert.True(new CompositeRuleValidator(new StandardValidatorsSource().Create(catalog)).Validate(rules).IsValid);
-        Assert.Equal("SchemaVersion=1\nTitle=Space Battle", rules.ToCanonicalText());
+        Assert.Contains("12:Space Battle", rules.ToCanonicalText());
         Assert.NotEqual(rules.ToCanonicalText(), new RuleSet(2, rules.Values).ToCanonicalText());
+    }
+
+    [Fact]
+    public void CanonicalRulesDistinguishEmbeddedNewlineFromNewRuleAndIncludeType()
+    {
+        var codec = new TextCodec();
+        RuleValue Text(string value) => new(RuleKind.Custom, 0, false, codec, value);
+        var inline = new RuleSetBuilder().With("A", Text("x\nB=y")).Build(1);
+        var separate = new RuleSetBuilder().With("A", Text("x")).With("B", Text("y")).Build(1);
+        Assert.NotEqual(inline.ToCanonicalText(), separate.ToCanonicalText());
+        var stringNumber = new RuleSetBuilder().With("A", Text("5")).Build(1);
+        var number = new RuleSetBuilder().With("A", RuleValue.OfNumber(5)).Build(1);
+        Assert.NotEqual(stringNumber.ToCanonicalText(), number.ToCanonicalText());
     }
 
     [Fact]

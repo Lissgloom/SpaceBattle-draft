@@ -6,7 +6,7 @@
 игроков, replay и долговременное хранение находятся за пределами модуля.
 Базовые правила: ProjectileSpeed (Number, 0.1..10), ProjectileDamage (Integer, 1..100),
 HasWeapon (Boolean); фактические определения задаёт ProjectileRulesSource.
-Канонический текст содержит SchemaVersion и пары, отсортированные Ordinal.
+Канонический формат `SpaceBattle.Rules/1` содержит SchemaVersion и правила в порядке Ordinal. Ключ, вид значения, ID кодека и результат кодирования записываются с префиксами длины в единицах UTF-16. Перевод строки внутри значения не может подменить отдельное правило. Кодеки должны выдавать детерминированное представление, различающее разные значения одного типа.
 
 ## 2. Полный перечень файлов и точки расширения
 - `Core/Negotiation/Adapters/RuleSetAdapter.cs`
@@ -95,13 +95,14 @@ Rules.Versioning.Confirm создаёт команду с RuleConfirmationContex
 выбрасывает InvalidOperationException; новая версия остаётся неподтверждённой.
 Повторное подтверждение той же версии допустимо. RuleVersion — неизменяемый снимок;
 обновление и подтверждение создают новый объект, не меняя ранее выданные снимки.
+Перед запуском игры хост разрешает `Rules.Versioning.StartAdmission` как `IRuleStartAdmission` и вызывает `RequireConfirmed` с ожидаемой ревизией. Запуск должен использовать возвращённый снимок в том же последовательном игровом контексте. Неподтверждённая или устаревшая ревизия отклоняется.
 
 CommandRegistrar проверяет весь пакет до регистрации: конкретный ICommand, ровно один
 публичный конструктор с одним интерфейсным параметром и уникальный ключ.
 Ключи Rules.Commands.ParseRules/ValidateRules/ConfirmRules разрешаются и исполняются
 в тестах. Все три команды проверяются общим ArchitectureContractAssert; прямого
 Resolve внутри доменных команд нет. RuleSetAdapter читает правила и SchemaVersion,
-при отсутствующем ключе выбрасывает KeyNotFoundException, при записи — NotSupportedException.
+реализует только `IReadOnlyGameItem` и при отсутствующем ключе выбрасывает KeyNotFoundException.
 Каталог и списки ошибок копируются и выдаются как read-only; массивы источников модулей
 копируются при конструировании. Определения проверяются на корректность типа, ключа,
 кодека и конечных согласованных Min/Max; нечисловые границы запрещены.
@@ -112,8 +113,8 @@ Resolve внутри доменных команд нет. RuleSetAdapter чит
 dotnet build SpaceBattle.sln --configuration Release -warnaserror
 dotnet test ./Tests/SpaceBattle.Tests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory ./coverage
 ```
-23.11.2026: 144/144 теста, 0 падений и пропусков; Release — 0 предупреждений/ошибок.
-SpaceBattle.Lib: 507/507 строк, 325/325 ветвей — 100% Line Rate / 100% Branch Rate.
+07.12.2026: 161/161 тест, 0 падений и пропусков; Release — 0 предупреждений/ошибок.
+SpaceBattle.Lib: 585/585 строк, 361/361 ветвей — 100% Line Rate / 100% Branch Rate.
 Исключения покрытия не добавляются; coverage удаляется после чтения Cobertura XML.
 Проверяются примитивные и пользовательский кодеки, дефектные определения, защитные
 копии, неподходящий тип/значение, устаревшая команда и независимость игровых Scope.

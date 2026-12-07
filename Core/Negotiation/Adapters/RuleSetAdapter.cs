@@ -5,7 +5,7 @@ using SpaceBattle.Lib;
 
 namespace SpaceBattle.Lib.Negotiation.Adapters
 {
-    public sealed class RuleSetAdapter : IGameItem
+    public sealed class RuleSetAdapter : IReadOnlyGameItem
     {
         private readonly RuleSet _ruleSet;
 
@@ -21,9 +21,5 @@ namespace SpaceBattle.Lib.Negotiation.Adapters
             throw new KeyNotFoundException($"Unknown rule property: {key}");
         }
 
-        public void SetProperty(string key, object value)
-        {
-            throw new NotSupportedException("RuleSet is immutable by design. Use RuleSetBuilder.");
-        }
     }
 }

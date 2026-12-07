@@ -7,7 +7,7 @@ public sealed class RuleVersioningModule : IRulesModule
     public void Register()
     {
         // One manager per registration/game scope; sequential game execution.
-        IRuleVersionManager? manager = null;
+        RuleVersionManager? manager = null;
         IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.Manager", args =>
         {
             if (manager is not null) return manager;
@@ -15,6 +15,8 @@ public sealed class RuleVersioningModule : IRulesModule
                 throw new ArgumentException("Initial schema is required.");
             return manager = new RuleVersionManager(schema, IoC.Resolve<IRuleValidator>("Rules.Validator"));
         }).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.StartAdmission", _ =>
+            manager ?? throw new InvalidOperationException("Initialize Rules.Versioning.Manager first.")).Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.Confirm", args =>
         {
             if (manager is null)
