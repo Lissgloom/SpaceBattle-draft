@@ -6,6 +6,28 @@ namespace SpaceBattle.Tests;
 
 public class AuthCommandsTests
 {
+    [Fact]
+    public void DecoratorRejectsNullArguments()
+    {
+        var context = CreateContext(new Mock<IAuthRepository>().Object, "1", "10", "Move");
+        Assert.Throws<ArgumentNullException>("inner", () => new AuthorizedCommandDecorator(null!, context));
+        Assert.Throws<ArgumentNullException>("context", () => new AuthorizedCommandDecorator(new EmptyCommand(), null!));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DecoratorChecksTrustedSubjectBeforeInvokingInnerCommand(bool allowed)
+    {
+        var calls = new List<string>();
+        var repo = new Mock<IAuthRepository>(MockBehavior.Strict);
+        repo.Setup(r => r.CheckPermission("1", "10", "Move")).Callback(() => calls.Add("acl")).Returns(allowed);
+        ICommand command = new AuthorizedCommandDecorator(new ActionCommand(() => calls.Add("inner")),
+            CreateContext(repo.Object, "1", "10", "Move"));
+        if (allowed) command.Execute();
+        else Assert.Throws<UnauthorizedAccessException>(command.Execute);
+        Assert.Equal(allowed ? new[] { "acl", "inner" } : new[] { "acl" }, calls);
+    }
     private static AuthTestContext CreateContext(IAuthRepository repo, string subject, string obj, string action)
         => new(repo, subject, obj, action);
 

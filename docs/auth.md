@@ -52,7 +52,8 @@ ThreadLocal не распространяется через await. Общая �
 
 ## 6. Проверки
 07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 83; 253/253; 118/118.
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 93; 314/314; 140/140.
+`AuthorizedCommandDecorator` реализует `ICommand` и проверяет ACL через `CheckPermissionCommand` перед каждым вызовом внутренней команды. Хост передаёт контекст с доверенным `IAuthenticatedPrincipal` и метаданными действия; клиентский payload не является источником principal. При отказе выбрасывается `UnauthorizedAccessException`, внутренняя команда не вызывается.
 Проверены конкурентные изменения ACL, изоляция соседних игровых Scope и отказ без доверенного принципала.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
