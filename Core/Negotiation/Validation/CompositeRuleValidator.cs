@@ -5,7 +5,6 @@ using SpaceBattle.Lib.Negotiation.Schema;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Composite: набор проверок ведёт себя как одна. Не прерывается на первой ошибке — собирает все.
 public sealed class CompositeRuleValidator : IRuleValidator
 {
     private readonly IReadOnlyList<IRuleValidator> _children;

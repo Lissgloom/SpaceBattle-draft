@@ -4,7 +4,6 @@ using System.Linq;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
-// Результат разбора текста: либо RuleSet, либо список ошибок. Ожидаемые отказы — не исключения.
 public sealed class ParseResult
 {
     public RuleSet? RuleSet { get; }

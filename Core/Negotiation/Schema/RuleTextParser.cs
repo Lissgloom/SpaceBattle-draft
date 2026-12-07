@@ -4,8 +4,6 @@ using System.Globalization;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
-// Текстовый формат: строки "Ключ = значение"; пустые строки и строки с '#' игнорируются.
-// Парсер проверяет только структуру и тип. Диапазоны и противоречия проверяет валидатор.
 public sealed class RuleTextParser : IRuleTextParser
 {
     private readonly IRuleCatalog _catalog;

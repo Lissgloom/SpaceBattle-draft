@@ -132,7 +132,7 @@ public class RulesSchemaTests
         var result = Parse(string.Join("\n", others) + "\n" + badLine);
 
         Assert.False(result.IsSuccess);
-        Assert.Single(result.Errors); // ключ считается присутствующим: нет лишней ошибки «missing»
+        Assert.Single(result.Errors);
     }
 
     [Fact]
@@ -150,7 +150,6 @@ public class RulesSchemaTests
     [Fact]
     public void Parse_OutOfRangeValue_IsNotParserConcern()
     {
-        // Диапазоны проверяет ветка rules-validation; парсер принимает любое конечное число.
         using var _ = Arrange();
 
         var result = Parse("ProjectileSpeed = 9999\nProjectileDamage = 10\nHasWeapon = true");
@@ -211,7 +210,6 @@ public class RulesSchemaTests
     [Fact]
     public void NewRuleSource_ExtendsSchema_WithoutChangingExistingCode()
     {
-        // OCP: новое правило = новый источник + регистрация; парсер и каталог не менялись.
         using var scope = new IocFixture();
         new RulesSchemaModule(new ProjectileRulesSource(), new ShieldRulesSource()).Register();
 
@@ -221,7 +219,7 @@ public class RulesSchemaTests
         Assert.True(withShield.IsSuccess);
         Assert.True(withShield.RuleSet!.TryGet("ShieldPoints", out var shield));
         Assert.Equal(50, shield.Number);
-        Assert.True(withoutShield.IsSuccess); // необязательное правило
+        Assert.True(withoutShield.IsSuccess);
     }
 
     [Fact]
@@ -236,7 +234,7 @@ public class RulesSchemaTests
             Assert.True(Parse(Valid + "\nShieldPoints = 1").IsSuccess);
         }
 
-        Assert.False(Parse(Valid + "\nShieldPoints = 1").IsSuccess); // во внешнем Scope правила щита неизвестны
+        Assert.False(Parse(Valid + "\nShieldPoints = 1").IsSuccess);
     }
 
     [Fact]

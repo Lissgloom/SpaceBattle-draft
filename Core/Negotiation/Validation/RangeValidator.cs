@@ -4,8 +4,6 @@ using SpaceBattle.Lib.Negotiation.Schema;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Конечность чисел, целочисленность Integer-правил и границы Min/Max из определения.
-// Значения неверного типа пропускаются: их уже сообщает KnownRulesValidator.
 public sealed class RangeValidator : IRuleValidator
 {
     private readonly IRuleCatalog _catalog;

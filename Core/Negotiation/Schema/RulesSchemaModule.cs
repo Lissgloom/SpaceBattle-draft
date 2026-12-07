@@ -3,8 +3,6 @@ using SpaceBattle.Lib.Negotiation.Infrastructure;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
-// Регистрация ключей модуля: Rules.Catalog, Rules.Parser, Rules.Parse.
-// Фабрики (создание объектов) живут здесь, а не в логике. Каталог — «единый экземпляр» как стратегия в Scope.
 public sealed class RulesSchemaModule : IRulesModule
 {
     public const int CurrentSchemaVersion = 1;

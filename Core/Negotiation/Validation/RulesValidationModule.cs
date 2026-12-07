@@ -7,8 +7,6 @@ using SpaceBattle.Lib.Negotiation.Schema;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Регистрация ключей модуля: Rules.Validator, Rules.Validate, Rules.ParseAndValidate.
-// Требует, чтобы в Scope уже был зарегистрирован RulesSchemaModule (Rules.Catalog, Rules.Parser).
 public sealed class RulesValidationModule : IRulesModule
 {
     private readonly IRuleValidatorSource[] _sources;

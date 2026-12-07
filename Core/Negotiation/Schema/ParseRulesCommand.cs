@@ -2,7 +2,6 @@ using SpaceBattle.Lib;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
-// Команда разбора текста правил. Один параметр-интерфейс, внутри нет IoC.Resolve.
 public sealed class ParseRulesCommand : ICommand
 {
     private readonly IRuleParseTask _task;

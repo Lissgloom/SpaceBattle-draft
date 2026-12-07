@@ -24,7 +24,6 @@ public static class CommandRegistrar
             var key = "Rules.Commands." + type.Name[..^"Command".Length];
             if (!registrations.TryAdd(key, constructors[0])) throw new ArgumentException("Ambiguous command key: " + key);
         }
-        // Validate the entire batch before publishing any registration.
         foreach (var (key, constructor) in registrations)
             IoC.Resolve<ICommand>("IoC.Register", key, args => constructor.Invoke(args)).Execute();
     }

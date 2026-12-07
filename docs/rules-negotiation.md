@@ -54,6 +54,8 @@
 - `Core/Negotiation/Versioning/RuleVersion.cs`
 - `Core/Negotiation/Versioning/RuleVersionManager.cs`
 - `Core/Negotiation/Versioning/RuleVersioningModule.cs`
+- `Core/Negotiation/Versioning/MultiPartyRuleAgreement.cs`
+- `Core/Negotiation/Versioning/ApplyConfirmedRulesCommand.cs`
 
 **Tests**
 
@@ -65,6 +67,7 @@
 - `Tests/Negotiation/RulesSchemaTests.cs`
 - `Tests/Negotiation/RulesValidationTests.cs`
 - `Tests/Negotiation/RulesVersioningTests.cs`
+- `Tests/Negotiation/RuleAgreementTests.cs`
 
 ## 3. Поток выполнения, IoC и Scope
 
@@ -72,17 +75,17 @@
 . Валидаторы проверяют версию схемы, известность, обязательность, детали диапазона и ограничения оружия.
 . Менеджер принимает проверенную схему, повышает версию и сбрасывает подтверждение; команда подтверждает захваченную версию, стартовый допуск требует текущую подтверждённую версию.
 
-Регистрировать schema → validation → versioning: `Rules.Catalog`, `Rules.Parser`, `Rules.Parse`, `Rules.Validator`, `Rules.Validate`, `Rules.ParseAndValidate`, `Rules.Versioning.Manager`, `Rules.Versioning.Confirm`, `Rules.Versioning.StartAdmission`. Первый Resolve менеджера принимает `RuleSet`; отдельная регистрация на игру, доступ последовательный. `RuleSetAdapter` предоставляет только чтение.
+Регистрировать schema → validation → versioning: `Rules.Catalog`, `Rules.Parser`, `Rules.Parse`, `Rules.Validator`, `Rules.Validate`, `Rules.ParseAndValidate`, `Rules.Versioning.Manager`, `Rules.Versioning.Confirm`, `Rules.Versioning.StartAdmission`. Первый Resolve менеджера принимает `RuleSet`; хост инициализирует его отдельно для каждой игры. `Rules.Versioning.Apply` принимает допуск `IRuleStartAdmission` и номер версии, захватывает текущий Scope и публикует пару `Rules.Active.Set` и `Rules.Active.Adapter` одним пакетом. Адаптер предоставляет только чтение.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон **до docs-прохода**: `85a1b43`, **163 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 601/601 · 365/365. Повторный запуск не выполнялся.
+Локальный Release-прогон: **174 теста**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 697/697 · 403/403. Roslyn: 0 комментариев в 99 файлах.
 
 Проверены числовые границы, обязательность, отказы схемы, stale confirmation, раздельные менеджеры Scope, пользовательский кодек, неизменяемость и канонизация `SpaceBattle.Rules/1` с длинами в UTF-16 и порядком Ordinal.
 
 ## 5. «Отче наш», границы и шпаргалка
 
-**Чек-лист:** парсинг, валидация, подтверждение и read-only адаптер разделены; источники определений и `IRuleValueCodec` расширяют типы, глобального менеджера нет. **Граница:** `Core/Negotiation/Versioning/RuleVersionManager.cs:25–34` не сериализует конкурентные обновления и подтверждения. `CompositeRuleValidator` — плоский агрегатор одной узкой роли `IRuleValidator`, не ECS. Голосование, ACL участников, durable-история и активация версии на хосте.
+**Чек-лист:** парсинг, валидация, голосование и read-only адаптер разделены. Менеджер сериализует чтение, обновление и подтверждение. `MultiPartyRuleAgreement` владеет своим менеджером и подтверждает ревизию только по голосам всех обязательных участников; смена схемы сбрасывает голоса. Хост удостоверяет ID голосующего и запускает активацию на игровом акторе: команда публикует именно снимок, возвращённый допуском. Durable-история не ведётся.
 
 - **Зачем ожидаемая версия?** Запоздавшая команда не подтверждает более свежий набор правил.
 - **Как добавить пользовательский тип?** Доверенный детерминированный `IRuleValueCodec` в `RuleDefinition` с `RuleKind.Custom`.

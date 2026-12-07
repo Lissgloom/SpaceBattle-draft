@@ -6,7 +6,6 @@ public sealed class RuleVersioningModule : IRulesModule
 {
     public void Register()
     {
-        // One manager per registration/game scope; sequential game execution.
         RuleVersionManager? manager = null;
         IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.Manager", args =>
         {
@@ -23,5 +22,8 @@ public sealed class RuleVersioningModule : IRulesModule
                 throw new InvalidOperationException("Initialize Rules.Versioning.Manager first.");
             return new ConfirmRulesCommand(new RuleConfirmationContext(manager));
         }).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.Apply", args =>
+            new ApplyConfirmedRulesCommand(new ScopedRuleActivation((IRuleStartAdmission)args[0], (int)args[1],
+                IoC.Resolve<Scope>("Scopes.Current")))).Execute();
     }
 }

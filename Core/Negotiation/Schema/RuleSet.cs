@@ -6,7 +6,6 @@ using System.Text;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
-// Неизменяемый набор правил. Порядок ключей фиксирован (Ordinal), поэтому каноническая запись детерминирована.
 public sealed class RuleSet
 {
     public int SchemaVersion { get; }
@@ -26,7 +25,6 @@ public sealed class RuleSet
 
     public bool TryGet(string key, out RuleValue value) => Values.TryGetValue(key, out value);
 
-    // Fields are length-prefixed in UTF-16 code units, independent of separators in user text.
     public string ToCanonicalText()
     {
         var text = new StringBuilder("SpaceBattle.Rules/1;");

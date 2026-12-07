@@ -2,7 +2,6 @@ using SpaceBattle.Lib.Negotiation.Schema;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Итог «разобрать и проверить». RuleSet == null, если текст не удалось разобрать (тогда ошибки разбора в Validation).
 public sealed class CheckedRules
 {
     public RuleSet? RuleSet { get; }

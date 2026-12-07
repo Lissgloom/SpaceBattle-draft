@@ -4,6 +4,7 @@ namespace SpaceBattle.Lib.Negotiation.Versioning;
 public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmission
 {
     private readonly IRuleValidator _validator;
+    private readonly object _gate = new();
     private RuleVersion _currentVersion;
     public RuleVersionManager(RuleSet initialSchema, IRuleValidator validator)
     {
@@ -11,7 +12,7 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
         Validate(initialSchema);
         _currentVersion = new RuleVersion(initialSchema);
     }
-    public RuleVersion Current => _currentVersion;
+    public RuleVersion Current { get { lock (_gate) return _currentVersion; } }
     public RuleVersion RequireConfirmed(int expectedVersion)
     {
         var current = Current;
@@ -26,12 +27,18 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     }
     public void UpdateSchema(RuleSet newSchema)
     {
-        Validate(newSchema);
-        _currentVersion = new RuleVersion(newSchema, checked(_currentVersion.Version + 1));
+        lock (_gate)
+        {
+            Validate(newSchema);
+            _currentVersion = new RuleVersion(newSchema, checked(_currentVersion.Version + 1));
+        }
     }
     public void Confirm(int expectedVersion)
     {
-        if (expectedVersion != Current.Version) throw new InvalidOperationException("Stale rules confirmation.");
-        _currentVersion = new RuleVersion(Current.Schema, Current.Version, true);
+        lock (_gate)
+        {
+            if (expectedVersion != _currentVersion.Version) throw new InvalidOperationException("Stale rules confirmation.");
+            _currentVersion = new RuleVersion(_currentVersion.Schema, _currentVersion.Version, true);
+        }
     }
 }

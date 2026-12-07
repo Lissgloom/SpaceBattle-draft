@@ -2,7 +2,6 @@ using SpaceBattle.Lib;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Команда проверки правил. Один параметр-интерфейс, внутри нет IoC.Resolve.
 public sealed class ValidateRulesCommand : ICommand
 {
     private readonly IRuleValidationTask _task;

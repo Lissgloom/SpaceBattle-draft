@@ -3,7 +3,6 @@ using System.Collections.Generic;
 
 namespace SpaceBattle.Lib.Negotiation.Schema;
 
-// Builder: пошаговая сборка RuleSet.
 public sealed class RuleSetBuilder
 {
     private readonly Dictionary<string, RuleValue> _values = new(StringComparer.Ordinal);

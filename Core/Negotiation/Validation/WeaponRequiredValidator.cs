@@ -2,7 +2,6 @@ using SpaceBattle.Lib.Negotiation.Schema;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Противоречие: игровое ядро требует оружие (RuleSchema.WeaponRequired = true), а правила его отключают.
 public sealed class WeaponRequiredValidator : IRuleValidator
 {
     public ValidationResult Validate(RuleSet ruleSet)

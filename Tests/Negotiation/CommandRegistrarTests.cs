@@ -18,7 +18,6 @@ namespace SpaceBattle.Tests.Negotiation
                 var assembly = typeof(ParseRulesCommand).Assembly;
                 CommandRegistrar.RegisterCommands(assembly);
 
-                // Проверяем, что команда зарегистрировалась (ParseRulesCommand)
                 var command = IoC.Resolve<ICommand>("Rules.Commands.ParseRules", new RuleParseTask("", new RuleTextParser(new RuleCatalog(1, []))));
                 Assert.NotNull(command);
                 var validationTask = new RuleValidationTask(new RuleSetBuilder().Build(1), new CompositeRuleValidator([]));

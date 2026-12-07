@@ -2,7 +2,6 @@ using SpaceBattle.Lib.Negotiation.Schema;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Общий контекст двух команд макрокоманды «разобрать → проверить»: результат разбора становится входом проверки.
 public sealed class ParseAndValidateTask : IRuleParseTask, IRuleValidationTask
 {
     private ParseResult? _parse;
@@ -29,7 +28,6 @@ public sealed class ParseAndValidateTask : IRuleParseTask, IRuleValidationTask
 
     public void SetResult(ValidationResult result) => _validation = result;
 
-    // Если разбор не удался — отдаём его ошибки, а не вторичное «RuleSet is null».
     public CheckedRules Outcome =>
         _parse is { IsSuccess: false }
             ? new CheckedRules(null, ValidationResult.Failed(_parse.Errors))

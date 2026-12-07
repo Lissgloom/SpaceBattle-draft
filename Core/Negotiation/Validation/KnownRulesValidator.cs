@@ -3,7 +3,6 @@ using SpaceBattle.Lib.Negotiation.Schema;
 
 namespace SpaceBattle.Lib.Negotiation.Validation;
 
-// Неизвестные ключи и несоответствие типа значения определению.
 public sealed class KnownRulesValidator : IRuleValidator
 {
     private readonly IRuleCatalog _catalog;

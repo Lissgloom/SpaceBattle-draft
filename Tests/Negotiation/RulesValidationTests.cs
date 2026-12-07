@@ -221,8 +221,6 @@ public class RulesValidationTests
         Assert.Throws<KeyNotFoundException>(() => Validate(Make()));
     }
 
-    // ---- ParseAndValidate (макрокоманда) ----
-
     private const string ValidText = "ProjectileSpeed = 5\nProjectileDamage = 10\nHasWeapon = true";
 
     private static CheckedRules Check(string? text) => IoC.Resolve<CheckedRules>("Rules.ParseAndValidate", text!);
@@ -274,8 +272,6 @@ public class RulesValidationTests
         Assert.Null(checkedRules.RuleSet);
     }
 
-    // ---- Расширение без изменения существующего кода (OCP) ----
-
     private sealed class RejectAllValidator : IRuleValidator
     {
         public ValidationResult Validate(RuleSet ruleSet) => ValidationResult.Failed(new[] { "custom: rejected" });
@@ -295,8 +291,6 @@ public class RulesValidationTests
 
         Assert.Equal(new[] { "custom: rejected" }, result.Errors);
     }
-
-    // ---- Composite и команда по отдельности ----
 
     private sealed class FixedValidator : IRuleValidator
     {
