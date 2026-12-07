@@ -1,69 +1,59 @@
 # start-stop
 
-## 1. Назначение
-Запуск и остановка длительных команд.
+## 1. Назначение и связь с `С пар`
 
-## 2. Добавленные файлы
-- Core/Lifecycle/CommandInjectableCommand.cs
-- Core/Lifecycle/ICommandInjectable.cs
-- Core/Lifecycle/ISendable.cs
-- Core/Lifecycle/IStartable.cs
-- Core/Lifecycle/IStoppable.cs
-- Core/Lifecycle/RegisterDependencyCommandInjectableCommand.cs
-- Core/Lifecycle/RegisterIoCDependencyActionsStartCommand.cs
-- Core/Lifecycle/RegisterIoCDependencyActionsStopCommand.cs
-- Core/Lifecycle/RegisterIoCDependencySendCommand.cs
-- Core/Lifecycle/SendCommand.cs
-- Core/Lifecycle/StartCommand.cs
-- Core/Lifecycle/StopCommand.cs
-- Tests/Lifecycle/CommandInjectableCommandTests.cs
-- Tests/Lifecycle/LifecycleArchitectureTests.cs
-- Tests/Lifecycle/LifecycleBoundaryTests.cs
-- Tests/Lifecycle/LifecycleRegistrationTests.cs
-- Tests/Lifecycle/RegisterDependencyCommandInjectableCommandTests.cs
-- Tests/Lifecycle/RegisterIoCDependencySendCommandTests.cs
-- Tests/Lifecycle/SendCommandTests.cs
-- Tests/Lifecycle/SendRegistrationCoverageTests.cs
-- Tests/Lifecycle/StartCommandTests.cs
-- Tests/Lifecycle/StopCommandTests.cs
-- docs/start-stop.md
+`5) 12.10.md`, `7) 26.10.md` §5.2–5.3 и `12) 04.12.md`, Decorator: длительное действие ставит тот же прокси повторно и останавливается заменой делегата.
 
-## 3. Публичные типы модуля
-CommandInjectableCommand, ICommandInjectable, ISendable, IStartable, IStoppable, RegisterDependencyCommandInjectableCommand, RegisterIoCDependencyActionsStartCommand, RegisterIoCDependencyActionsStopCommand, RegisterIoCDependencySendCommand, SendCommand, StartCommand, StopCommand.
+## 2. Состав модуля
 
-## 4. Выполнение и решения аудита
-ICommandContainer/ICommandReceiver из dev. Start: Inject, Receive, затем ActiveCommand. При отказе Receive активное состояние не публикуется. CommandInjectableCommand использует Interlocked.Exchange и Volatile.Read. Start/Stop исполняются последовательно в игре; потокобезопасная ссылка не делает составную операцию транзакционной.
+**Core**
 
-## 5. IoC и Scope
-Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
-определяют контекст разрешения, а не транзакции, синхронизацию или автоматический lifetime.
-IoC-тесты используют IocFixture: независимый корень, восстановление прежнего Scope.
-ThreadLocal не распространяется через await. Общая инфраструктурная readonly ThreadLocal-ссылка
-разрешена; общего mutable Singleton-реестра игры нет.
-Литералы ключей и зависимостей в исходниках:
-- `Actions.Start`
-- `Actions.Stop`
-- `Adapters.ISendable`
-- `Adapters.IStartable`
-- `Adapters.IStoppable`
-- `Commands.CommandInjectable`
-- `Commands.Send`
-- `IoC.Register`
+- `Core/Lifecycle/CommandInjectableCommand.cs`
+- `Core/Lifecycle/ICommandInjectable.cs`
+- `Core/Lifecycle/ISendable.cs`
+- `Core/Lifecycle/IStartable.cs`
+- `Core/Lifecycle/IStoppable.cs`
+- `Core/Lifecycle/RegisterDependencyCommandInjectableCommand.cs`
+- `Core/Lifecycle/RegisterIoCDependencyActionsStartCommand.cs`
+- `Core/Lifecycle/RegisterIoCDependencyActionsStopCommand.cs`
+- `Core/Lifecycle/RegisterIoCDependencySendCommand.cs`
+- `Core/Lifecycle/RepeaterCommand.cs`
+- `Core/Lifecycle/SendCommand.cs`
+- `Core/Lifecycle/StartCommand.cs`
+- `Core/Lifecycle/StopCommand.cs`
 
-## 6. Проверки
-07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 106; 313/313; 142/142.
-`StartCommand` проверяет активность и идентичность прокси очереди до мутации. Если enqueue или публикация ссылки падает, прокси обезвреживается. `RepeaterCommand` выполняет один шаг и возвращает тот же прокси в FIFO до исчерпания лимита. `StopCommand` подменяет реализацию на `EmptyCommand` без поиска по очереди. Жизненный цикл выполняется последовательно в одном акторе; receiver только ставит в очередь, а новый запуск использует свежий прокси и декоратор, чтобы старые записи не ожили. Исчерпание лимита прекращает постановку; ссылку на операцию освобождает Stop.
-Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
-Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
-Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
-невалидные входы, ошибки зависимостей и добавленные граничные/конкурентные случаи.
+**Tests**
 
-## 7. Отче наш и будущая стыковка
-Игровые команды: один узкий интерфейс, null guard, void Execute, без прямого Resolve.
-Регистрации/адаптеры/фабрики/scope-команды — отдельная инфраструктура.
-Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
-имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
-Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
-MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
-атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+- `Tests/Lifecycle/CommandInjectableCommandTests.cs`
+- `Tests/Lifecycle/LifecycleArchitectureTests.cs`
+- `Tests/Lifecycle/LifecycleBoundaryTests.cs`
+- `Tests/Lifecycle/LifecycleRegistrationTests.cs`
+- `Tests/Lifecycle/RegisterDependencyCommandInjectableCommandTests.cs`
+- `Tests/Lifecycle/RegisterIoCDependencySendCommandTests.cs`
+- `Tests/Lifecycle/RepeaterLifecycleTests.cs`
+- `Tests/Lifecycle/SendCommandTests.cs`
+- `Tests/Lifecycle/SendRegistrationCoverageTests.cs`
+- `Tests/Lifecycle/StartCommandTests.cs`
+- `Tests/Lifecycle/StopCommandTests.cs`
+
+## 3. Поток выполнения, IoC и Scope
+
+. `StartCommand` готовит `CommandInjectableCommand` и ставит его в очередь.
+. `RepeaterCommand` выполняет действие и возвращает прокси в очередь; при сбое запуска поставленный прокси обезвреживается.
+. `StopCommand` заменяет реализацию на `EmptyCommand`, не обходя FIFO; `SendCommand` передаёт команду приёмнику.
+
+Ключи: `Actions.Start`, `Actions.Stop`, `Commands.CommandInjectable`, `Commands.Send`; зависимости: `Adapters.IStartable`, `Adapters.IStoppable`, `Adapters.ISendable`. Экземпляр прокси создаётся для действия, не разделяется глобально.
+
+## 4. Тесты и проверенные сценарии
+
+Локальный Release-прогон **до docs-прохода**: `7429b6f`, **106 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 313/313 · 142/142. Повторный запуск не выполнялся.
+
+Проверены замена и поломка прокси, отказ приёмника, конкурентные Execute/Inject, отмена до первого кванта и повторная постановка.
+
+## 5. «Отче наш», границы и шпаргалка
+
+**Чек-лист:** узкие роли, прокси и декоратор реализуют `ICommand`, создание и доставка отделены от предметной работы (SOLID); IoC только в сборке. **Граница:** уже начатый делегат не прерывается; O(1) относится к подмене, не к немедленному освобождению всех мест в очереди.
+
+- **Что хранится в FIFO?** Стабильная ссылка на прокси, не копии реализации.
+- **Зачем EmptyCommand вместо удаления из очереди?** Не нужен поиск и изменение порядка других команд.
+- **Можно ли остановить уже выполняемый делегат?** Не этой заменой; она влияет на последующие обращения.
