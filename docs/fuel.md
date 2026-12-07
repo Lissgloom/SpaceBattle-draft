@@ -24,6 +24,7 @@
 - `Tests/Fuel/FuelArchitectureTests.cs`
 - `Tests/Fuel/FuelBoundaryTests.cs`
 - `Tests/Fuel/FuelConstructorTests.cs`
+- `Tests/Fuel/FuelStagingTests.cs`
 - `Tests/Fuel/FuelTests.cs`
 
 ## 3. Поток выполнения, IoC и Scope
@@ -32,11 +33,11 @@
 . Спецификация движения задаёт шаги; стратегия разрешает команды и адаптеры, а обратимые операции регистрируют компенсации до изменения.
 . `TransactionalMacroCommand` выполняет план и при сбое пробует восстановить состояние.
 
-Регистрации: `Commands.CheckFuel`, `Commands.BurnFuel`, `Commands.Refuel`, `Specs.MoveWithFuel`, `Strategies.Velocity`; зависимости: `Adapters.IFuelCheckable`, `Adapters.IFuelBurnable`, `Adapters.IRefuelable`, `Adapters.IMoving`, `Commands.Move`, `Commands.TransactionalMacro`. Регистрируются в нужном `Scope`.
+Регистрации: `Commands.CheckFuel`, `Commands.BurnFuel`, `Commands.Refuel`, `Specs.MoveWithFuel`, `Macro.MoveWithFuel`, `Fuel.Transaction.Check`, `Fuel.Transaction.Burn`, `Fuel.Transaction.Move`, `Strategies.Velocity`; зависимости: `Adapters.IFuelCheckable`, `Adapters.IFuelBurnable`, `Adapters.IRefuelable`, `Adapters.IMoving`, `Commands.Move`, `Commands.TransactionalMacro`. Регистрируются в нужном `Scope`.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон **до docs-прохода**: `f1be601`, **96 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 280/280 · 160/160. Повторный запуск не выполнялся.
+Локальный Release-прогон: **104 теста**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 331/331 · 182/182.
 
 Проверены недостаток топлива, отрицательные значения, ёмкость, checked-расход, план с компенсацией и разрешение скорости по углу и скалярной скорости.
 
@@ -46,4 +47,5 @@
 
 - **Почему не проверить и сжечь в одной команде?** Это разные возможности, а порядок задаёт план.
 - **Достаточно ли обычной макрокоманды для отката?** Нет, она лишь останавливается на первом сбое.
+- **Кто видит списанное топливо до Commit?** Только адаптеры одного `TransactionalGameItem`. Хост передаёт эту обёртку в существующий `Macro.MoveWithFuel` и запускает макроплан через `ExecuteInTransaction`. Сценарии успеха и ошибки после записи позиции проверяют, что базовый `GameItem` не видит ни одной промежуточной записи; в случае успеха обе записи публикуются одним пакетом. Тест подставляет `Commands.Move` через IoC, не импортируя ветку `move`.
 - **Меняет ли Scope формулу скорости?** Да, при переопределении `Strategies.Velocity`; сам домен этого ключа не знает.
