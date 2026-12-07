@@ -1,70 +1,58 @@
 # gameloop
 
-## 1. Назначение
-Игровой цикл и акторный рабочий поток с ограниченным FIFO-ящиком. Модуль также содержит прежние стратегии ограничения кванта.
+## 1. Назначение и связь с `С пар`
 
-## 2. Добавленные файлы
-- Core/Loop/GameLoopCommand.cs
-- Core/Loop/IGameLoop.cs
-- Core/Loop/GameScheduler.cs
-- Core/Loop/BoundedCommandQueue.cs, IWorkerMailbox.cs, IWorkerStop.cs
-- Core/Loop/WorkerThreadLoop.cs, ServerThread.cs, IWorkerStart.cs
-- Core/Loop/StartServerThreadCommand.cs, SoftStopCommand.cs, HardStopCommand.cs
-- Core/Loop/RegisterLoopCanProceedInitializationCommand.cs
-- Core/Loop/RegisterLoopCanProceedRuntimeCommand.cs
-- Core/Loop/RegisterLoopCanProceedStandardCommand.cs
-- Tests/Loop/GameLoopArchitectureTests.cs
-- Tests/Loop/GameLoopBoundaryTests.cs
-- Tests/Loop/GameLoopCommandTests.cs
-- Tests/Loop/LoopStrategiesRegistrationTests.cs
-- Tests/Loop/WorkerThreadTests.cs
-- Tests/Loop/GameSchedulerTests.cs
-- docs/gameloop.md
+`5) 12.10.md`, `6) 23.10.md`, `7) 26.10.md` §1–2 и `Диктофон 26.10.md` §1.3: очереди, кванты, установленный Scope и прокси на старом маршруте. Сохраняются отдельные стратегии ограничения прежнего игрового цикла.
 
-## 3. Публичные типы модуля
-GameLoopCommand, IGameLoop, RegisterLoopCanProceedInitializationCommand, RegisterLoopCanProceedRuntimeCommand, RegisterLoopCanProceedStandardCommand.
+## 2. Состав модуля
 
-## 4. Выполнение и решения аудита
-Соберите отдельный `BoundedCommandQueue` и `WorkerThreadLoop` на каждый `ServerThread`. Внешний код отправляет команды через `ICommandReceiver`; полный или закрытый ящик отклоняет запись, не блокируя отправителя. Единственный потребитель спит на пустом ящике. `SoftStopCommand` закрывает приём и дренирует очередь, `HardStopCommand` отбрасывает ожидающие команды; уже взятая команда не прерывается. Ожидать завершение можно через `ServerThread.Completion`.
+**Core**
 
-После успешной обработки ошибки команды цикл продолжает работу. Ошибка `CanProceed`/`FetchNext` останавливает цикл после обработки, а отказ самого обработчика завершает `Completion` с обеими причинами.
+- `Core/Loop/BoundedCommandQueue.cs`
+- `Core/Loop/ForwardingGameProxy.cs`
+- `Core/Loop/GameLoopCommand.cs`
+- `Core/Loop/GameScheduler.cs`
+- `Core/Loop/HardStopCommand.cs`
+- `Core/Loop/IGameLoop.cs`
+- `Core/Loop/IWorkerMailbox.cs`
+- `Core/Loop/IWorkerStart.cs`
+- `Core/Loop/IWorkerStop.cs`
+- `Core/Loop/RegisterLoopCanProceedInitializationCommand.cs`
+- `Core/Loop/RegisterLoopCanProceedRuntimeCommand.cs`
+- `Core/Loop/RegisterLoopCanProceedStandardCommand.cs`
+- `Core/Loop/ServerThread.cs`
+- `Core/Loop/SoftStopCommand.cs`
+- `Core/Loop/StartServerThreadCommand.cs`
+- `Core/Loop/WorkerThreadLoop.cs`
 
-Для нескольких игр используйте `GameScheduler`: `AddGame` получает уникальный игровой `Scope` и возвращает ограниченный `ICommandReceiver`. Воркеры берут игры из ready FIFO по одному воркеру на игру. Квант ограничен числом команд и временем `TimeProvider`; нулевой бюджет выполняет одну команду. `Pause` действует между командами, `Wake` возвращает игру с работой в ready FIFO. `SoftStop` закрывает приём и дренирует также приостановленные игры. После дренажа `Completion` сообщает о сбоях обработчиков и инфраструктуры; инфраструктурный отказ закрывает очередь затронутой игры. Команды не прерываются принудительно.
+**Tests**
 
-## 5. IoC и Scope
-Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
-определяют контекст разрешения, а не транзакции, синхронизацию или автоматический lifetime.
-IoC-тесты используют IocFixture: независимый корень, восстановление прежнего Scope.
-ThreadLocal не распространяется через await. Общая инфраструктурная readonly ThreadLocal-ссылка
-разрешена; общего mutable Singleton-реестра игры нет.
-Литералы ключей и зависимостей в исходниках:
-- `Engine.Loop.CanProceed`
-- `Engine.Loop.CanProceed.Init`
-- `Engine.Loop.CanProceed.Runtime`
-- `Engine.Loop.Container`
-- `Engine.Loop.CurrentTick.Get`
-- `Engine.Loop.FrameLimit`
-- `Engine.Loop.StartTick.Get`
-- `Engine.Loop.StartTick.Set`
-- `IoC.Register`
+- `Tests/Loop/ForwardingGameProxyTests.cs`
+- `Tests/Loop/GameLoopArchitectureTests.cs`
+- `Tests/Loop/GameLoopBoundaryTests.cs`
+- `Tests/Loop/GameLoopCommandTests.cs`
+- `Tests/Loop/GameSchedulerTests.cs`
+- `Tests/Loop/LoopStrategiesRegistrationTests.cs`
+- `Tests/Loop/WorkerThreadTests.cs`
 
-## 6. Проверки
-07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 105; 494/494; 196/196.
-После переноса хост направляет запоздавшие команды в `ForwardingGameProxy` и выделяет ему кванты до опустошения. Каждый квант пробует переслать голову FIFO без ожидания свободного места назначения; при отказе голова сохраняется. Буфер ограничен выделенной ёмкостью плюс удерживаемая голова; переполнение входа сигнализируется вызывающему коду. Обычные игры прокси не используют. Тест двух воркеров проверяет перекрёстную пересылку при заполненных очередях и доставку после освобождения места.
-Сценарий конспекта 9: обработчик меняет реализацию и повторяет ту же операцию. Сбой повтора сохраняется вместе с первой ошибкой; планировщик продолжает выполнять очередь и сообщает обе ошибки через `Completion`.
-Для планировщика проверены два воркера, очередь готовых игр, квант через границу `int`, пауза, пробуждение и дренаж всего сервера.
-Проверены оба вида остановки, пробуждение пустого ящика, backpressure, сохранение ошибок обработчика и изоляция двух одновременно работающих Scope.
-Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
-Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
-Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
-невалидные входы, ошибки зависимостей и добавленные граничные/конкурентные случаи.
+## 3. Поток выполнения, IoC и Scope
 
-## 7. Отче наш и будущая стыковка
-Игровые команды: один узкий интерфейс, null guard, void Execute, без прямого Resolve.
-Регистрации/адаптеры/фабрики/scope-команды — отдельная инфраструктура.
-Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
-имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
-Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
-MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
-атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+. `ServerThread` и `WorkerThreadLoop` обслуживают ограниченный FIFO; soft stop дренирует, hard stop отбрасывает ожидающие команды.
+. `GameScheduler` отдаёт один игровой Scope одному воркеру за раз, ограничивая квант временем и количеством команд.
+. `ForwardingGameProxy` за квант пробует переслать голову FIFO: если места нет, оставляет её для следующей попытки.
+
+Стратегии регистрируют `Engine.Loop.CanProceed`, `Engine.Loop.CanProceed.Init`, `Engine.Loop.CanProceed.Runtime`; читают `Engine.Loop.Container`, `Engine.Loop.FrameLimit`, `Engine.Loop.CurrentTick.Get`, `Engine.Loop.StartTick.Get`, `Engine.Loop.StartTick.Set`. Сам планировщик получает зависимости через конструктор и исполняет квант через `InSeparateScopeCommand`.
+
+## 4. Тесты и проверенные сценарии
+
+Локальный Release-прогон **до docs-прохода**: `1308aa8`, **105 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 494/494 · 196/196. Повторный запуск не выполнялся.
+
+Проверены заполнение и закрытие, пауза/пробуждение, остановки, ошибки выполнения и обработчика, перекрёстная пересылка с полным назначением и повторная попытка.
+
+## 5. «Отче наш», границы и шпаргалка
+
+**Чек-лист:** mailbox, планирование, команда и Proxy разделены; узкие `ICommand` / `ICommandReceiver`, нет глобального планировщика. **Граница:** `Core/Loop/GameScheduler.cs:167–175` использует короткую блокировку; нет ожидания ёмкости, но алгоритм не lock-free. В `Core/Loop/ForwardingGameProxy.cs:19–26` повторный квант не планируется самим прокси. Хост держит маршрут и выделяет кванты; закрытое назначение требует отдельной политики. Не заявлять автоматический балансировщик миграций.
+
+- **Почему не возникает deadlock из конспекта?** Полные очереди отклоняют попытку, а воркеры не ждут друг друга при заполнении.
+- **Прерывает ли Pause текущую команду?** Нет, действует на границе команд.
+- **Сколько хранится в прокси?** Ёмкость его очереди плюс одна удерживаемая голова.
