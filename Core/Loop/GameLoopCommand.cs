@@ -24,9 +24,16 @@ public class GameLoopCommand : ICommand
             }
             catch (Exception ex)
             {
-                var handler = _loop.HandleError(next, ex);
-                ArgumentNullException.ThrowIfNull(handler);
-                handler.Execute();
+                try
+                {
+                    var handler = _loop.HandleError(next, ex);
+                    ArgumentNullException.ThrowIfNull(handler);
+                    handler.Execute();
+                }
+                catch (Exception handlerError)
+                {
+                    throw new AggregateException("The game loop and its error handler both failed.", ex, handlerError);
+                }
                 // A failing predicate/fetch must not spin forever without consuming work.
                 if (next is null) return;
             }

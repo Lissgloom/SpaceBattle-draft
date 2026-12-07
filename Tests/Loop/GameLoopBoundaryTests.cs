@@ -22,7 +22,9 @@ public class GameLoopBoundaryTests : IocFixture
     {
         var loop = new Mock<IGameLoop>();
         loop.Setup(x => x.CanProceed()).Throws<InvalidOperationException>();
-        Assert.Throws<ArgumentNullException>(() => new GameLoopCommand(loop.Object).Execute());
+        var error = Assert.Throws<AggregateException>(() => new GameLoopCommand(loop.Object).Execute());
+        Assert.Collection(error.InnerExceptions, ex => Assert.IsType<InvalidOperationException>(ex),
+            ex => Assert.IsType<ArgumentNullException>(ex));
     }
 
     [Fact] public void TickDifferenceDoesNotOverflow()

@@ -1,11 +1,14 @@
 # gameloop
 
 ## 1. Назначение
-Синхронный игровой цикл и ограничение кванта.
+Игровой цикл и акторный рабочий поток с ограниченным FIFO-ящиком. Модуль также содержит прежние стратегии ограничения кванта.
 
 ## 2. Добавленные файлы
 - Core/Loop/GameLoopCommand.cs
 - Core/Loop/IGameLoop.cs
+- Core/Loop/BoundedCommandQueue.cs, IWorkerMailbox.cs, IWorkerStop.cs
+- Core/Loop/WorkerThreadLoop.cs, ServerThread.cs, IWorkerStart.cs
+- Core/Loop/StartServerThreadCommand.cs, SoftStopCommand.cs, HardStopCommand.cs
 - Core/Loop/RegisterLoopCanProceedInitializationCommand.cs
 - Core/Loop/RegisterLoopCanProceedRuntimeCommand.cs
 - Core/Loop/RegisterLoopCanProceedStandardCommand.cs
@@ -13,13 +16,16 @@
 - Tests/Loop/GameLoopBoundaryTests.cs
 - Tests/Loop/GameLoopCommandTests.cs
 - Tests/Loop/LoopStrategiesRegistrationTests.cs
+- Tests/Loop/WorkerThreadTests.cs
 - docs/gameloop.md
 
 ## 3. Публичные типы модуля
 GameLoopCommand, IGameLoop, RegisterLoopCanProceedInitializationCommand, RegisterLoopCanProceedRuntimeCommand, RegisterLoopCanProceedStandardCommand.
 
 ## 4. Выполнение и решения аудита
-Общий ICommandContainer из dev. Разность тиков через long. CanProceed/FetchNext/Execute находятся в try. HandleError принимает ICommand?: null обозначает инфраструктурную ошибку, после неё цикл останавливается без busy-loop. После ошибки команды и успешного handler продолжает. Ошибки handler выходят наружу.
+Соберите отдельный `BoundedCommandQueue` и `WorkerThreadLoop` на каждый `ServerThread`. Внешний код отправляет команды через `ICommandReceiver`; полный или закрытый ящик отклоняет запись, не блокируя отправителя. Единственный потребитель спит на пустом ящике. `SoftStopCommand` закрывает приём и дренирует очередь, `HardStopCommand` отбрасывает ожидающие команды; уже взятая команда не прерывается. Ожидать завершение можно через `ServerThread.Completion`.
+
+После успешной обработки ошибки команды цикл продолжает работу. Ошибка `CanProceed`/`FetchNext` останавливает цикл после обработки, а отказ самого обработчика завершает `Completion` с обеими причинами. Планировщик нескольких игр пока не реализован.
 
 ## 5. IoC и Scope
 Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
@@ -39,8 +45,9 @@ ThreadLocal не распространяется через await. Общая �
 - `IoC.Register`
 
 ## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 72; 214/214; 94/94.
+07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 90; 310/310; 124/124.
+Проверены оба вида остановки, пробуждение пустого ящика, backpressure, сохранение ошибок обработчика и изоляция двух одновременно работающих Scope.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
 Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
