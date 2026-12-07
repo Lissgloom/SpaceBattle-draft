@@ -6,6 +6,61 @@ namespace SpaceBattle.Tests;
 
 public sealed class StorageSessionTransferTests : IocFixture
 {
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("{\"SchemaVersion\":2}")]
+    [InlineData("{\"Profile\":\"links\",\"Generation\":-1}")]
+    [InlineData("{\"Profile\":\"links\"}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[null],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"\"}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\"}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[]},{\"Id\":\"a\",\"Properties\":[]}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[null]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Id\":\"00000000-0000-0000-0000-000000000000\"}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Codec\":\"step\"}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[null]}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[{}]}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[{\"Name\":\"p\"}]}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[{\"Name\":\"p\",\"Codec\":\"int\"}]}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[{\"Name\":\"p\",\"Codec\":\"int\",\"Payload\":1},{\"Name\":\"p\"}]}],\"Pending\":[]}")]
+    public void InvalidEnvelopeNeverResolvesProfile(string json)
+    {
+        var parent = new Scope();
+        new InSeparateScopeCommand(new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
+        {
+            ["Storage.Profiles.links"] = _ => throw new InvalidOperationException("Profile must not be resolved.")
+        }), parent).Execute();
+        Assert.Throws<FormatException>(() => StorageGameSession.Restore(System.Text.Encoding.UTF8.GetBytes(json), parent));
+    }
+
+    [Theory]
+    [InlineData("duplicate-fifo")]
+    [InlineData("property-link")]
+    [InlineData("command-link")]
+    public void InvalidFifoReferencesLeaveExistingDestinationUntouched(string mutation)
+    {
+        var parent = LinkParent();
+        var existing = EmptyLinkSession(parent);
+        var previous = IoC.Resolve<Scope>("Scopes.Current");
+        var item = existing.Entities.Retrieve("actor");
+        var command = new StorageCommandDescriptor("step", JsonSerializer.SerializeToElement(0));
+        var missing = JsonSerializer.SerializeToElement(Guid.NewGuid());
+        var property = new StorageEncodedProperty("active", "command-link", JsonSerializer.SerializeToElement<object?>(null));
+        var pending = new[] { command };
+        if (mutation == "duplicate-fifo") pending = [command, command];
+        if (mutation == "property-link") property = property with { Payload = missing };
+        if (mutation == "command-link") pending = [command, new("invoke", missing)];
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new StorageSnapshot("links", 8, [new("actor", [property])], pending));
+        Assert.Throws<FormatException>(() => StorageGameSession.Restore(bytes, parent));
+        Assert.Same(previous, IoC.Resolve<Scope>("Scopes.Current"));
+        Assert.Same(item, existing.Entities.Retrieve("actor"));
+        Assert.Equal(0, item.GetProperty("count"));
+        Assert.False(existing.TryExecuteNext());
+    }
+
     [Fact]
     public void QueuedLinkRoundTripsAndExecutedLinkRequiresDetachment()
     {
@@ -204,9 +259,9 @@ public sealed class StorageSessionTransferTests : IocFixture
     }
 
     [Theory]
-    [InlineData("null")]
-    [InlineData("{\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[]}],\"Pending\":[]}")]
     [InlineData("{\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[{\"Name\":\"count\",\"Codec\":\"reference\",\"Payload\":5}]}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[{\"Name\":\"wrong\",\"Codec\":\"int\",\"Payload\":5}]}],\"Pending\":[]}")]
+    [InlineData("{\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[]}],\"Pending\":[]}")]
     public void InvalidSnapshotsFailBeforePublishingSession(string json) =>
         Assert.Throws<InvalidDataException>(() => StorageGameSession.Restore(System.Text.Encoding.UTF8.GetBytes(json), Parent(1)));
 

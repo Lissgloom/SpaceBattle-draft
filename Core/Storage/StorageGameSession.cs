@@ -2,7 +2,6 @@ using System.Text.Json;
 
 namespace SpaceBattle.Lib;
 
-// Owns execution and the FIFO. The host must not mutate items outside a session command.
 public sealed class StorageGameSession
 {
     private readonly object _gate = new();
@@ -13,6 +12,7 @@ public sealed class StorageGameSession
     private List<StorageCommandLink>? _decodingReferences;
     private bool _migrating;
     private bool _retired;
+    private bool _restoring;
 
     private StorageGameSession(Scope scope, string profileId, IStorageProfile profile, long generation, InMemoryGameRepository repository)
     {
@@ -31,17 +31,14 @@ public sealed class StorageGameSession
     public static StorageGameSession Restore(byte[] snapshot, Scope parent)
     {
         ArgumentNullException.ThrowIfNull(parent);
-        var model = JsonSerializer.Deserialize<StorageSnapshot>(snapshot)
-            ?? throw new InvalidDataException("Missing storage snapshot.");
-        ArgumentException.ThrowIfNullOrWhiteSpace(model.Profile);
-        ArgumentOutOfRangeException.ThrowIfNegative(model.Generation);
+        var model = StorageSnapshot.Read(snapshot);
         var scope = new Scope(parent);
         return InScope(scope, () =>
         {
             var repository = new InMemoryGameRepository();
             var profile = IoC.Resolve<IStorageProfile>("Storage.Profiles." + model.Profile);
             profile.Configure();
-            var session = new StorageGameSession(scope, model.Profile, profile, model.Generation, repository);
+            var session = new StorageGameSession(scope, model.Profile, profile, model.Generation, repository) { _restoring = true };
             IoC.Resolve<ICommand>("IoC.Register", "Storage.CommandLink", args => session.ResolveLink((Guid)args[0])).Execute();
             foreach (var descriptor in model.Pending) session.Stage(descriptor);
             foreach (var entity in model.Entities) repository.Save(entity.Id, new GameItem());
@@ -52,13 +49,14 @@ public sealed class StorageGameSession
                 if (schema.Count != properties.Count) throw new InvalidDataException("Snapshot does not match the property schema.");
                 foreach (var (name, codecId) in schema)
                 {
-                    var property = properties[name];
-                    if (property.Codec != codecId) throw new InvalidDataException("Snapshot uses an incompatible value codec.");
+                    if (!properties.TryGetValue(name, out var property) || property.Codec != codecId)
+                        throw new InvalidDataException("Snapshot uses an incompatible property or value codec.");
                     repository.Retrieve(entity.Id).SetProperty(name, ValueCodec(codecId).Decode(property.Payload, repository));
                 }
             }
-            foreach (var entity in model.Entities) profile.RestoreRuntimeProperties(entity.Id, repository.Retrieve(entity.Id));
             foreach (var entry in session._pending) session.Decode(entry);
+            session._restoring = false;
+            foreach (var entity in model.Entities) profile.RestoreRuntimeProperties(entity.Id, repository.Retrieve(entity.Id));
             return session;
         });
     }
@@ -91,7 +89,11 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            var link = _links[id];
+            if (!_links.TryGetValue(id, out var link))
+            {
+                if (_restoring) throw new FormatException($"Command link {id} does not refer to an entry in the snapshot FIFO.");
+                throw new KeyNotFoundException($"Unknown command link {id}.");
+            }
             _decodingReferences?.Add(link);
             return link;
         }
@@ -165,7 +167,6 @@ public sealed class StorageGameSession
 
         try
         {
-            // This callback may dispatch restoration to another worker. The staged result must not be published yet.
             var destination = restoreAtDestination(snapshot);
             if (ReferenceEquals(destination, this)) throw new InvalidOperationException("Transfer needs a fresh session.");
             lock (_gate)
