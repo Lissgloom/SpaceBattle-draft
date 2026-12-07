@@ -5,6 +5,15 @@ namespace SpaceBattle.Tests;
 
 public class CombatBoundaryTests : IocFixture
 {
+    [Fact]
+    public void InvalidCommandPlanDoesNotApplyDamage()
+    {
+        var target = new Mock<IDamageApplicable>();
+        target.SetupGet(x => x.Health).Returns(10);
+        target.SetupGet(x => x.Damage).Returns(5);
+        Assert.Throws<ArgumentException>(() => new MacroCommand([new ApplyDamageCommand(target.Object), null!]).Execute());
+        target.VerifySet(x => x.Health = It.IsAny<int>(), Times.Never);
+    }
     [Fact] public void NegativeHealthNeverWrites()
     {
         var target = new Mock<IDamageApplicable>();
@@ -22,7 +31,9 @@ public class CombatBoundaryTests : IocFixture
         var context = new Mock<IGameOverCheckable>();
         context.SetupGet(x => x.ActiveTeams).Returns((IEnumerable<string>)null!);
         Assert.Throws<ArgumentNullException>(() => new CheckGameOverCommand(context.Object).Execute());
-        context.VerifySet(x => x.IsGameOver = It.IsAny<bool>(), Times.Never);
+        context.SetupGet(x => x.ActiveTeams).Returns(new[] { "A", "B", null! });
+        Assert.Throws<ArgumentNullException>(() => new CheckGameOverCommand(context.Object).Execute());
+        context.Verify(x => x.Publish(It.IsAny<GameOverResult>()), Times.Never);
     }
 
     [Fact] public void AllFactoriesResolveNarrowAdapters()
