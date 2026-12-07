@@ -7,11 +7,89 @@ namespace SpaceBattle.Tests;
 public sealed class StorageSessionTransferTests : IocFixture
 {
     [Fact]
+    public void QueuedLinkRoundTripsAndExecutedLinkRequiresDetachment()
+    {
+        var parent = LinkParent();
+        var originalScope = IoC.Resolve<Scope>("Scopes.Current");
+        var source = EmptyLinkSession(parent);
+        var queued = new StorageCommandDescriptor("step", JsonSerializer.SerializeToElement(0));
+        source.Enqueue(queued);
+        var actor = source.Entities.Retrieve("actor");
+        new InSeparateScopeCommand(new ActionCommand(() =>
+            actor.SetProperty("active", IoC.Resolve<StorageCommandLink>("Storage.CommandLink", queued.Id))), source.Scope).Execute();
+
+        var restored = StorageGameSession.Restore(source.Save(), parent);
+        Assert.NotSame(source.Scope, restored.Scope);
+        var restoredActor = restored.Entities.Retrieve("actor");
+        Assert.Equal(queued.Id, Assert.IsType<StorageCommandLink>(restoredActor.GetProperty("active")).Id);
+        Assert.True(restored.TryExecuteNext());
+        Assert.Equal(1, restoredActor.GetProperty("count"));
+        Assert.Contains(queued.Id.ToString(), Assert.Throws<InvalidOperationException>(() => restored.Save()).Message);
+        Assert.Throws<ArgumentNullException>(() => restored.DetachCommandLink("actor", null!));
+        Assert.Throws<ArgumentNullException>(() => restored.DetachCommandLink(null!, "active"));
+        restored.DetachCommandLink("actor", "active");
+        var detached = StorageGameSession.Restore(restored.Save(), parent);
+        Assert.IsType<StorageDetachedCommandReference>(detached.Entities.Retrieve("actor").GetProperty("active"));
+        Assert.False(detached.TryExecuteNext());
+        Assert.Same(originalScope, IoC.Resolve<Scope>("Scopes.Current"));
+    }
+
+    [Fact]
+    public void RejectsForeignLinkAndPendingCommandDependingOnDequeuedEntry()
+    {
+        var parent = LinkParent();
+        var source = EmptyLinkSession(parent);
+        var other = EmptyLinkSession(parent);
+        var otherEntry = new StorageCommandDescriptor("step", JsonSerializer.SerializeToElement(0));
+        other.Enqueue(otherEntry);
+        StorageCommandLink foreign = null!;
+        new InSeparateScopeCommand(new ActionCommand(() =>
+            foreign = IoC.Resolve<StorageCommandLink>("Storage.CommandLink", otherEntry.Id)), other.Scope).Execute();
+        source.Entities.Retrieve("actor").SetProperty("active", foreign);
+        Assert.Contains(foreign.Id.ToString(), Assert.Throws<InvalidOperationException>(() => source.Save()).Message);
+        source.DetachCommandLink("actor", "active");
+        var queued = new StorageCommandDescriptor("step", JsonSerializer.SerializeToElement(0));
+        source.Enqueue(queued);
+        source.Enqueue(new("invoke", JsonSerializer.SerializeToElement(queued.Id)));
+        Assert.True(source.TryExecuteNext());
+        Assert.Contains(queued.Id.ToString(), Assert.Throws<InvalidOperationException>(() => source.Save()).Message);
+        Assert.True(source.TryExecuteNext());
+        Assert.Empty(JsonSerializer.Deserialize<StorageSnapshot>(source.Save())!.Pending);
+    }
+
+    [Fact]
+    public void DetachmentValidatesCodecAndSessionOwnership()
+    {
+        var parent = LinkParent();
+        var source = EmptyLinkSession(parent);
+        source.Transfer(bytes =>
+        {
+            Assert.Throws<InvalidOperationException>(() => source.DetachCommandLink("actor", "active"));
+            return StorageGameSession.Restore(bytes, parent);
+        });
+        Assert.Throws<InvalidOperationException>(() => source.DetachCommandLink("actor", "active"));
+        var other = StorageGameSession.Restore(Seed(), Parent(1));
+        Assert.Throws<InvalidOperationException>(() => other.DetachCommandLink("target", "count"));
+        Assert.Throws<ArgumentNullException>(() => other.Enqueue(null!));
+        Assert.Throws<ArgumentNullException>(() => new StorageCommandLinkCodec().Encode(null!, new Dictionary<string, IGameItem>()));
+    }
+
+    private static StorageGameSession EmptyLinkSession(Scope parent) => StorageGameSession.Restore(
+        JsonSerializer.SerializeToUtf8Bytes(new StorageSnapshot("links", 8,
+            [new("actor", [new("active", "command-link", JsonSerializer.SerializeToElement<object?>(null))])], [])), parent);
+
+    private static Scope LinkParent()
+    {
+        var parent = Parent(10);
+        new InSeparateScopeCommand(new ActionCommand(() => IoC.Resolve<ICommand>("IoC.Register", "Storage.Profiles.links", _ => new LinkProfile()).Execute()), parent).Execute();
+        return parent;
+    }
+
+    [Fact]
     public void RestoresRuntimeScopeAndSharedForwardCommandLink()
     {
         var first = Guid.NewGuid(); var second = Guid.NewGuid();
-        var parent = Parent(10);
-        new InSeparateScopeCommand(new ActionCommand(() => IoC.Resolve<ICommand>("IoC.Register", "Storage.Profiles.links", _ => new LinkProfile()).Execute()), parent).Execute();
+        var parent = LinkParent();
         var seed = new StorageSnapshot("links", 8, [new("actor", [new("active", "command-link", JsonSerializer.SerializeToElement(second))])],
             [new("invoke", JsonSerializer.SerializeToElement(second)) { Id = first }, new("step", JsonSerializer.SerializeToElement(0)) { Id = second }]);
         var source = StorageGameSession.Restore(JsonSerializer.SerializeToUtf8Bytes(seed), parent);
@@ -65,7 +143,7 @@ public sealed class StorageSessionTransferTests : IocFixture
         public ICommand Decode(JsonElement payload, IGameEntityReader entities) => new ActionCommand(() =>
         {
             var actor = entities.Retrieve("actor");
-            actor.SetProperty("count", (int)actor.GetProperty("count") + 1);
+            actor.SetProperty("count", checked((int)actor.GetProperty("count") + 1));
         });
     }
     [Fact]
