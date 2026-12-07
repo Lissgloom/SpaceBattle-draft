@@ -10,6 +10,7 @@
 
 - `Core/Combat/ApplyDamageCommand.cs`
 - `Core/Combat/CheckGameOverCommand.cs`
+- `Core/Combat/CombatTurnCommand.cs` (`ICombatTurnContext`)
 - `Core/Combat/DisableEntityCommand.cs`
 - `Core/Combat/IDamageApplicable.cs`
 - `Core/Combat/IEntityDisableContext.cs`
@@ -22,6 +23,7 @@
 - `Tests/Combat/CombatBoundaryTests.cs`
 - `Tests/Combat/CombatConstructorTests.cs`
 - `Tests/Combat/CombatTests.cs`
+- `Tests/Combat/CombatTurnTests.cs`
 
 ## 3. Поток выполнения, IoC и Scope
 
@@ -29,18 +31,18 @@
 . `DisableEntityCommand` исполняет план отключения через узкую роль.
 . `CheckGameOverCommand` проверяет команды участников и публикует единый `GameOverResult`.
 
-Ключи: `Commands.ApplyDamage`, `Commands.DisableEntity`, `Commands.CheckGameOver`; адаптеры: `Adapters.IDamageApplicable`, `Adapters.IEntityDisableContext`, `Adapters.IGameOverCheckable`. Хост предоставляет адаптеры в игровом `Scope`.
+Ключи: `Commands.ApplyDamage`, `Commands.DisableEntity`, `Commands.CheckGameOver`, `Commands.Combat.Turn`; адаптеры: `Adapters.IDamageApplicable`, `Adapters.IEntityDisableContext`, `Adapters.IGameOverCheckable`. Фабрика хода принимает `TransactionalGameItem` и собирает три шага над ним. Адаптеры хоста читают и записывают через тот же журнал.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон **до docs-прохода**: `e575124`, **90 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 242/242 · 142/142. Повторный запуск не выполнялся.
+Локальный Release-прогон: **98 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 311/311 · 170/170.
 
 Проверены отрицательное здоровье/урон, насыщение нулём, недопустимый план и команды участников без публикации результата, разрешение фабрик и выявление победителя по различным командам.
 
 ## 5. «Отче наш», границы и шпаргалка
 
-**Чек-лист:** урон, отключение и итог — разные узкие контракты; подстановка через адаптер, правила сборки вне команд (SOLID), глобального экземпляра нет. **Граница:** хост задаёт порядок и публикацию событий; единый результат не превращает три команды в транзакцию.
+**Чек-лист:** урон, отключение и итог — разные узкие контракты; правила сборки вне команд. Тест хода проверяет, что отказ после подготовки исхода оставляет исходный `GameItem` без изменений. При успехе штатный `GameItem` публикует здоровье, активность и исход одним пакетом. Побочные эффекты вне журнала (например, рассылка событий) в эту гарантию не входят; их следует выполнять после фиксации.
 
 - **Два выживших одной команды — два победителя?** Нет, учитываются разные команды, не количество участников.
 - **Где код реагирует на отрицательный урон?** В команде урона до записи здоровья.
-- **Гарантирует ли результат откат Disable?** Нет, это независимая операция.
+- **Что откатывается при отказе?** Весь ход, если шаги записывают свойства в один `TransactionalGameItem`; вызов отдельной команды не начинает транзакцию.
