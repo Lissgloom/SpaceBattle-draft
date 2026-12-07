@@ -83,19 +83,27 @@ public sealed class GameSchedulerTests
     }
 
     [Fact]
-    public async Task HandlerFailureIsReportedWithoutLosingRemainingWork()
+    public async Task FailedRetryAfterImplementationSwapIsReportedWithoutLosingRemainingWork()
     {
         var failure = new InvalidOperationException("command");
-        var handlerFailure = new InvalidOperationException("handler");
+        var handlerFailure = new InvalidOperationException("replacement");
+        var attempts = 0;
+        Action implementation = () => throw failure;
+        var operation = new ActionCommand(() => { attempts++; implementation(); });
         var scheduler = new GameScheduler(1, 2, TimeSpan.Zero, new TestClock(),
-            (_, _) => new ActionCommand(() => throw handlerFailure));
+            (failed, _) => new ActionCommand(() =>
+            {
+                implementation = () => throw handlerFailure;
+                failed.Execute();
+            }));
         var game = scheduler.AddGame(new Scope(), 2);
         var ran = false;
-        game.Receive(new ActionCommand(() => throw failure));
+        game.Receive(operation);
         game.Receive(new ActionCommand(() => ran = true));
         scheduler.SoftStop();
         var error = await Assert.ThrowsAsync<AggregateException>(() => scheduler.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(new[] { failure, handlerFailure }, Assert.IsType<AggregateException>(Assert.Single(error.InnerExceptions)).InnerExceptions);
+        Assert.Equal(2, attempts);
         Assert.True(ran);
     }
 
