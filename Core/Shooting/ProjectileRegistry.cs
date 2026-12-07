@@ -2,7 +2,6 @@ namespace SpaceBattle.Lib;
 
 public sealed record ProjectileInitialState(Point Position, Vector Velocity, Angle Direction);
 
-// One registry per game. Readers never observe a partly initialized projectile.
 public sealed class ProjectileRegistry
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, ProjectileInitialState> _states = new();
