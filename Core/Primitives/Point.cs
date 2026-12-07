@@ -34,7 +34,7 @@ public sealed class Point : IEquatable<Point>
         var result = new int[point.Dimension];
         for (int i = 0; i < point.Dimension; i++)
         {
-            result[i] = point._coordinates[i] + vector[i];
+            result[i] = checked(point._coordinates[i] + vector[i]);
         }
 
         return new Point(result);
@@ -54,7 +54,7 @@ public sealed class Point : IEquatable<Point>
         var diff = new int[p1.Dimension];
         for (int i = 0; i < p1.Dimension; i++)
         {
-            diff[i] = p1._coordinates[i] - p2._coordinates[i];
+            diff[i] = checked(p1._coordinates[i] - p2._coordinates[i]);
         }
 
         return new Vector(diff);

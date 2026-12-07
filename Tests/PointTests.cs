@@ -5,6 +5,21 @@ namespace SpaceBattle.Tests;
 
 public class PointTests
 {
+    [Theory]
+    [InlineData(int.MaxValue, 1)]
+    [InlineData(int.MinValue, -1)]
+    public void AddingVectorOutsideIntRangeThrows(int coordinate, int delta)
+    {
+        Assert.Throws<OverflowException>(() => new Point(0, coordinate) + new Vector(0, delta));
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue, -1)]
+    [InlineData(int.MinValue, 1)]
+    public void SubtractingPointsOutsideIntRangeThrows(int coordinate, int subtrahend)
+    {
+        Assert.Throws<OverflowException>(() => new Point(0, coordinate) - new Point(0, subtrahend));
+    }
     [Fact]
     public void Indexer_ReturnsCoordinatesFromDefensiveCopy_AndRejectsInvalidIndex()
     {

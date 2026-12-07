@@ -34,7 +34,7 @@ public sealed class Vector : IEquatable<Vector>
         var sum = new int[v1.Dimension];
         for (int i = 0; i < v1.Dimension; i++)
         {
-            sum[i] = v1._coordinates[i] + v2._coordinates[i];
+            sum[i] = checked(v1._coordinates[i] + v2._coordinates[i]);
         }
 
         return new Vector(sum);

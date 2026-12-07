@@ -5,6 +5,13 @@ namespace SpaceBattle.Tests;
 
 public class VectorTests
 {
+    [Theory]
+    [InlineData(int.MaxValue, 1)]
+    [InlineData(int.MinValue, -1)]
+    public void AdditionOutsideIntRangeThrows(int coordinate, int delta)
+    {
+        Assert.Throws<OverflowException>(() => new Vector(0, coordinate) + new Vector(0, delta));
+    }
     [Fact]
     public void Vector_SupportsAnyDimension()
     {
