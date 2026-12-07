@@ -1,62 +1,58 @@
 # collisions
 
-## 1. Назначение
-N-мерная генерация и проверка коллизий.
+## 1. Назначение и связь с `С пар`
 
-## 2. Добавленные файлы
-- Core/Collisions/CheckCollisionsCommand.cs
-- Core/Collisions/CollisionState.cs
-- Core/Collisions/CollisionTree.cs
-- Core/Collisions/CreateCollisionInfoCommand.cs
-- Core/Collisions/CreateCollisionTreeCommand.cs
-- Core/Collisions/ICollisionCheckable.cs
-- Core/Collisions/ICollisionFileReadable.cs
-- Core/Collisions/ICollisionFileWritable.cs
-- Core/Collisions/ICollisionInfoCreatable.cs
-- Core/Collisions/ICollisionObject.cs
-- Core/Collisions/ICollisionStorageEntry.cs
-- Core/Collisions/ICollisionTreeCreatable.cs
-- Core/Collisions/ReadCollisionInfoFileCommand.cs
-- Core/Collisions/WriteCollisionInfoFileCommand.cs
-- Tests/Collisions/CheckCollisionsCommandTests.cs
-- Tests/Collisions/CollisionDataGenerationTests.cs
-- Tests/Collisions/CollisionDimensionTests.cs
-- Tests/Collisions/CollisionFileCommandsTests.cs
-- Tests/Collisions/CollisionsArchitectureTests.cs
-- Tests/Collisions/CollisionsTreeTests.cs
-- docs/collisions.md
+`12) 04.12.md`, раздел о коллизиях, и `Диктофон 04.12.md` §1.3: поиск через специализированные данные, не через дерево сущностей. Пайплайн проверяет относительные состояния в произвольной размерности.
 
-## 3. Публичные типы модуля
-CheckCollisionsCommand, CollisionState, CollisionTree, CreateCollisionInfoCommand, CreateCollisionTreeCommand, ICollisionCheckable, ICollisionFileReadable, ICollisionFileWritable, ICollisionInfoCreatable, ICollisionObject, ICollisionStorageEntry, ICollisionTreeCreatable, ReadCollisionInfoFileCommand, WriteCollisionInfoFileCommand.
+## 2. Состав модуля
 
-## 4. Выполнение и решения аудита
-CollisionState хранит копии N координат long; CollisionTree индексирует все оси. Разности int вычисляются в long. Генерация использует Math.Abs(long), decimal и интервалы дискретных ticks с Round(ToEven), а не миллиарды итераций; скорость генерации ограничена int. int.MinValue безопасен. ICollisionInfoCreatable принимает Candidates и возвращает состояния, без XY-усечения. Legacy Read/Write остаются явно 2D (четыре int), неверное число полей вызывает FormatException. Файловые тесты используют уникальные temp-пути и finally.
+**Core**
 
-## 5. IoC и Scope
-Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
-определяют контекст разрешения, а не транзакции, синхронизацию или автоматический lifetime.
-IoC-тесты используют IocFixture: независимый корень, восстановление прежнего Scope.
-ThreadLocal не распространяется через await. Общая инфраструктурная readonly ThreadLocal-ссылка
-разрешена; общего mutable Singleton-реестра игры нет.
-Литералы ключей и зависимостей в исходниках:
-- Собственных строковых IoC-регистраций нет.
+- `Core/Collisions/BuildCollisionIndexCommand.cs`
+- `Core/Collisions/CheckCollisionsCommand.cs`
+- `Core/Collisions/CollisionState.cs`
+- `Core/Collisions/CollisionTree.cs`
+- `Core/Collisions/CreateCollisionInfoCommand.cs`
+- `Core/Collisions/CreateCollisionTreeCommand.cs`
+- `Core/Collisions/ICollisionCheckable.cs`
+- `Core/Collisions/ICollisionFileReadable.cs`
+- `Core/Collisions/ICollisionFileWritable.cs`
+- `Core/Collisions/ICollisionIndexBuildable.cs`
+- `Core/Collisions/ICollisionInfoCreatable.cs`
+- `Core/Collisions/ICollisionObject.cs`
+- `Core/Collisions/ICollisionStorageEntry.cs`
+- `Core/Collisions/ICollisionTreeCreatable.cs`
+- `Core/Collisions/ReadCollisionInfoFileCommand.cs`
+- `Core/Collisions/WriteCollisionInfoFileCommand.cs`
 
-## 6. Проверки
-07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 109; 370/370; 190/190.
-Сценарии 3D и 4D: `CreateCollisionInfoCommand` → `BuildCollisionIndexCommand` → `CheckCollisionsCommand`. Проверка ищет относительное состояние в хеш-индексе для пары форм; `Others` задаёт набор кандидатов для цели, а не все пары мира. Legacy-команды чтения, записи и построения из четырёх `int` остаются отдельным 2D-путём.
-Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
-Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
-Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
-невалидные входы, ошибки зависимостей и добавленные граничные/конкурентные случаи.
+**Tests**
 
-## 7. Отче наш и будущая стыковка
-Игровые команды: один узкий интерфейс, null guard, void Execute, без прямого Resolve.
-Регистрации/адаптеры/фабрики/scope-команды — отдельная инфраструктура.
-Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
-имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
-Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
-MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
-атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+- `Tests/Collisions/CheckCollisionsCommandTests.cs`
+- `Tests/Collisions/CollisionDataGenerationTests.cs`
+- `Tests/Collisions/CollisionDimensionTests.cs`
+- `Tests/Collisions/CollisionFileCommandsTests.cs`
+- `Tests/Collisions/CollisionIndexPipelineTests.cs`
+- `Tests/Collisions/CollisionsArchitectureTests.cs`
+- `Tests/Collisions/CollisionsTreeTests.cs`
 
-MidpointRoundedToEvenRejectsCandidateAtIntervalBoundary: tick 2/4, Round(ToEven) переводит 0.5 в 0, не в 1. Закрыты ветви несовпадения координат и matches=false (CreateCollisionInfoCommand, строки 71 и 73). Покрытие 100% / 100%.
+## 3. Поток выполнения, IoC и Scope
+
+. `CreateCollisionInfoCommand` генерирует допустимые относительные состояния на дискретной траектории.
+. `BuildCollisionIndexCommand` строит индекс; `CollisionTree` хранит состояния в `HashSet<CollisionState>`.
+. `CheckCollisionsCommand` для кандидатов ищет индекс по паре форм и относительное состояние. Старый 2D-файловый путь отдельный.
+
+Собственных ключей IoC нет: хост предоставляет команды, контексты, набор кандидатов и хранилище индексов для данной игры; `Scope` сам пространственный поиск не создаёт.
+
+## 4. Тесты и проверенные сценарии
+
+Локальный Release-прогон **до docs-прохода**: `64c6525`, **109 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 370/370 · 190/190. Повторный запуск не выполнялся.
+
+Проверены 3D/4D генерация → индекс → запрос, несовместимые размерности, крайние скорости, попадание/промах, чтение и запись legacy-файла.
+
+## 5. «Отче наш», границы и шпаргалка
+
+**Чек-лист:** генерация, I/O, индекс и запрос разделены; узкие интерфейсы, без конкретных сущностей и `Resolve` в командах. **Пробел:** `Core/Collisions/CheckCollisionsCommand.cs:24` перебирает `Others`; `CollisionTree` индексирует состояния, не соседей мира. Если хост передаст весь мир для каждой цели, пары остаются квадратичными. Для исполнения запрета полного перебора нужен внешний broad phase (сетка/разбиение), а не оговорка о `HashSet`.
+
+- **Дерево ли CollisionTree?** Нет, это историческое имя индекса равенства состояний.
+- **Где оптимизирован поиск?** Быстрый запрос уже вычисленного состояния и расчёт интервала тиков, не отбор соседей.
+- **Какая размерность у относительного состояния?** Размерности координат и скоростей должны совпадать; разности считаются в `long`.
