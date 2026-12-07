@@ -1,47 +1,40 @@
 # rotate
 
-## 1. Назначение
-Поворот через IRotating из dev.
+## 1. Назначение и связь с `С пар`
 
-## 2. Добавленные файлы
-- Core/Rotation/RegisterIoCDependencyRotateCommand.cs
-- Core/Rotation/RotateCommand.cs
-- Tests/Rotation/RegisterIoCDependencyRotateCommandTests.cs
-- Tests/Rotation/RotateArchitectureTests.cs
-- Tests/Rotation/RotateBoundaryTests.cs
-- Tests/Rotation/RotateCommandTests.cs
-- docs/rotate.md
+`1) 11.09.md`, стр. 7, и `2) 25.09.md`: поворот как отдельная команда, использующая угловую скорость. `RotateCommand` зависит от общей роли `IRotating`, а не от типа сущности.
 
-## 3. Публичные типы модуля
-RegisterIoCDependencyRotateCommand, RotateCommand.
+## 2. Состав модуля
 
-## 4. Выполнение и решения аудита
-Разные знаменатели и null дают отказ до записи Angle. Ключи Commands.Rotate и Adapters.IRotating.
+**Core**
 
-## 5. IoC и Scope
-Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
-определяют контекст разрешения, а не транзакции, синхронизацию или автоматический lifetime.
-IoC-тесты используют IocFixture: независимый корень, восстановление прежнего Scope.
-ThreadLocal не распространяется через await. Общая инфраструктурная readonly ThreadLocal-ссылка
-разрешена; общего mutable Singleton-реестра игры нет.
-Литералы ключей и зависимостей в исходниках:
-- `Adapters.IRotating`
-- `Commands.Rotate`
-- `IoC.Register`
+- `Core/Rotation/RegisterIoCDependencyRotateCommand.cs`
+- `Core/Rotation/RotateCommand.cs`
 
-## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 66; 163/163; 88/88.
-Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
-Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
-Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
-невалидные входы, ошибки зависимостей и добавленные граничные/конкурентные случаи.
+**Tests**
 
-## 7. Отче наш и будущая стыковка
-Игровые команды: один узкий интерфейс, null guard, void Execute, без прямого Resolve.
-Регистрации/адаптеры/фабрики/scope-команды — отдельная инфраструктура.
-Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
-имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
-Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
-MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
-атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+- `Tests/Rotation/RegisterIoCDependencyRotateCommandTests.cs`
+- `Tests/Rotation/RotateArchitectureTests.cs`
+- `Tests/Rotation/RotateBoundaryTests.cs`
+- `Tests/Rotation/RotateCommandTests.cs`
+
+## 3. Поток выполнения, IoC и Scope
+
+. Фабрика получает цель и разрешает `IRotating`.
+. Команда читает угол и угловую скорость, складывает `Angle` и только затем записывает результат.
+
+Регистрация: `Commands.Rotate`; входной контракт фабрики: `Adapters.IRotating`. Стратегии выбираются в текущем игровом `Scope`; адаптер предоставляет хост.
+
+## 4. Тесты и проверенные сценарии
+
+Локальный Release-прогон **до docs-прохода**: `3a7d041`, **83 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 244/244 · 120/120. Повторный запуск не выполнялся.
+
+Проверены нормализация, разные знаменатели и отсутствие записи при недопустимом входе, сбои геттеров/сеттера и ошибки разрешения адаптера.
+
+## 5. «Отче наш», границы и шпаргалка
+
+**Чек-лист:** одна роль и одна команда (SRP/ISP), подставляемый адаптер (DIP/LSP), сборка вынесена в фабрику (OCP); в домене нет `Resolve` и глобального экземпляра. **Граница:** не приводим знаменатели автоматически, не откатываем произвольный сеттер.
+
+- **Почему не менять угол напрямую в GameItem?** Команда не должна знать ключ и представление свойства.
+- **Запишется ли угол при разных знаменателях?** Нет, сложение завершается исключением до сеттера.
+- **Что из примера не переносили буквально?** Используется общий `IRotating` и проектный ключ `Adapters.IRotating`, не тип и ключ из листинга.
