@@ -41,8 +41,7 @@ public sealed class TrustedAgentActionRouter : IAgentActionRouter
             throw new UnauthorizedAccessException("The session cannot route this action.");
 
         // Capture arguments before crossing the queue boundary. Build the action in the worker's scope.
-        var arguments = message.Arguments.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
-        var snapshot = message with { Arguments = new System.Collections.ObjectModel.ReadOnlyDictionary<string, System.Text.Json.JsonElement>(arguments) };
+        var snapshot = message.Snapshot();
         _receiver.Receive(new ActionCommand(() => _generations.RunIfCurrent(_gameId, snapshot.Generation, () =>
         {
             var command = factory(snapshot) ?? throw new InvalidOperationException("The action factory returned no command.");
