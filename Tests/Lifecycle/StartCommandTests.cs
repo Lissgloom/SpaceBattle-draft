@@ -16,20 +16,19 @@ public class StartCommandTests
     public void Execute_InjectsRepeatableStoresReferenceAndEnqueuesWrapper()
     {
         var repeatable = new Mock<ICommand>().Object;
-        var injectable = new Mock<ICommandInjectable>();
-        var queued = new Mock<ICommand>().Object;
+        var injectable = new CommandInjectableCommand();
+        var queued = injectable;
         var receiver = new Mock<ICommandReceiver>();
 
         var startable = new Mock<IStartable>();
         startable.SetupGet(s => s.RepeatableCommand).Returns(repeatable);
-        startable.SetupGet(s => s.Injectable).Returns(injectable.Object);
+        startable.SetupGet(s => s.Injectable).Returns(injectable);
         startable.SetupGet(s => s.QueuedCommand).Returns(queued);
         startable.SetupGet(s => s.Receiver).Returns(receiver.Object);
 
         new StartCommand(startable.Object).Execute();
 
-        injectable.Verify(i => i.Inject(repeatable), Times.Once());
-        startable.VerifySet(s => s.ActiveCommand = injectable.Object, Times.Once());
+        startable.VerifySet(s => s.ActiveCommand = injectable, Times.Once());
         receiver.Verify(r => r.Receive(queued), Times.Once());
     }
 

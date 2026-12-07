@@ -6,5 +6,5 @@ public interface IStartable
     ICommandInjectable Injectable { get; }
     ICommand QueuedCommand { get; }
     ICommandReceiver Receiver { get; }
-    ICommandInjectable? ActiveCommand { set; }
+    ICommandInjectable? ActiveCommand { get; set; }
 }

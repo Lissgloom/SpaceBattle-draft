@@ -12,6 +12,8 @@ public class StartCommand : ICommand
 
     public void Execute()
     {
+        if (_startable.ActiveCommand is not null)
+            throw new InvalidOperationException("The operation is already active.");
         var repeatable = _startable.RepeatableCommand;
         var injectable = _startable.Injectable;
         var queued = _startable.QueuedCommand;
@@ -21,9 +23,20 @@ public class StartCommand : ICommand
         ArgumentNullException.ThrowIfNull(injectable);
         ArgumentNullException.ThrowIfNull(queued);
         ArgumentNullException.ThrowIfNull(receiver);
+        if (!ReferenceEquals(injectable, queued))
+            throw new ArgumentException("The queued command must be the injectable wrapper.");
 
         injectable.Inject(repeatable);
-        receiver.Receive(queued);
-        _startable.ActiveCommand = injectable;
+        try
+        {
+            receiver.Receive(queued);
+            _startable.ActiveCommand = injectable;
+        }
+        catch
+        {
+            injectable.Inject(new EmptyCommand());
+            if (_startable.ActiveCommand is not null) _startable.ActiveCommand = null;
+            throw;
+        }
     }
 }
