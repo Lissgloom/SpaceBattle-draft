@@ -1,3 +1,3 @@
 namespace SpaceBattle.Lib;
 
-public interface ISessionEntitiesBuildable { Action PopulateEntities { get; } }
+public interface ISessionEntitiesBuildable { void PopulateEntities(ITransactionContext transaction); }

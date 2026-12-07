@@ -8,12 +8,40 @@ public sealed class CommandDrivenGameSessionBuilder : IGameSessionBuilder
     {
         ArgumentNullException.ThrowIfNull(blueprint);
         var context = IoC.Resolve<IGameSessionContext>("Game.Session.Context.Create", blueprint);
-        IoC.Resolve<ICommand>("Game.Session.Scope.Create", context).Execute();
-        new InSeparateScopeCommand(new ActionCommand(() =>
+        var priorScope = context.Scope;
+        var priorRepository = context.Repository;
+        var priorQueue = context.CommandQueue;
+        try
         {
-            var commands = _steps.Select(key => IoC.Resolve<ICommand>(key, context)).ToArray();
-            IoC.Resolve<ICommand>("GameBuilder.Commands.Macro", (object)commands).Execute();
-        }), context.Scope).Execute();
-        return new GameSessionResult(context);
+            IoC.Resolve<ICommand>("Game.Session.Scope.Create", context).Execute();
+            GameSessionResult result = null!;
+            new InSeparateScopeCommand(new ActionCommand(() =>
+            {
+                new TransactionalMacroCommand([new BuildOperation(transaction =>
+                {
+                    var commands = _steps.Select(key => IoC.Resolve<ICommand>(key, context)).ToArray();
+                    var stages = commands.Select(command => new ActionCommand(() =>
+                    {
+                        if (command is ITransactionalOperation operation) operation.Apply(transaction);
+                        else command.Execute();
+                    })).ToArray();
+                    IoC.Resolve<ICommand>("GameBuilder.Commands.Macro", (object)stages).Execute();
+                    result = new GameSessionResult(context);
+                })]).Execute();
+            }), context.Scope).Execute();
+            return result;
+        }
+        catch
+        {
+            context.Scope = priorScope;
+            context.Repository = priorRepository;
+            context.CommandQueue = priorQueue;
+            throw;
+        }
+    }
+
+    private sealed class BuildOperation(Action<ITransactionContext> apply) : ITransactionalOperation
+    {
+        public void Apply(ITransactionContext transaction) => apply(transaction);
     }
 }
