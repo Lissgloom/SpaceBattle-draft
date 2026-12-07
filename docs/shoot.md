@@ -13,6 +13,7 @@
 - `Core/Shooting/IWeaponized.cs`
 - `Core/Shooting/ProjectileInitializer.cs`
 - `Core/Shooting/ProjectileRegistry.cs`
+- `Core/Shooting/RegisterIoCDependencyShootCommand.cs`
 
 **Tests**
 
@@ -20,17 +21,18 @@
 - `Tests/Shooting/ProjectileInitializerTests.cs`
 - `Tests/Shooting/ShootArchitectureTests.cs`
 - `Tests/Shooting/ShootBoundaryTests.cs`
+- `Tests/Shooting/ShootRegistrationTests.cs`
 
 ## 3. Поток выполнения, IoC и Scope
 
 . `FireCommand` читает позицию, скорость, направление и контракт инициализатора; валидирует перед инициализацией.
 . `ProjectileInitializer` строит снимок; `ProjectileRegistry` публикует запись одним `TryAdd`, существующий ID не заменяется.
 
-Модуль не регистрирует собственных ключей IoC. Хост передаёт `IShootable`, инициализатор и реестр конкретной игры напрямую или выбранной фабрикой в её `Scope`.
+Хост запускает `RegisterIoCDependencyShootCommand` в `Scope` каждой игры. `Shooting.Registry` возвращает реестр этой регистрации, `Shooting.Initializer` создаёт инициализатор по GUID, `Commands.Fire` разрешает `Adapters.IShootable` для цели. Повторная регистрация в том же Scope отклоняется целым пакетом; дочерние Scope при отсутствии своей регистрации наследуют родительскую.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон **до docs-прохода**: `0819417`, **87 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 257/257 · 124/124. Повторный запуск не выполнялся.
+Локальный Release-прогон: **94 теста**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 317/317 · 146/146.
 
 Проверены сбои чтения, вызов инициализатора, отсутствие публикации при невалидном снимке и повторном ID, целостность опубликованной записи.
 
@@ -41,3 +43,4 @@
 - **Где появляется снаряд?** В момент успешного `TryAdd` в выбранном реестре.
 - **Что произойдёт с дубликатом?** Старый снимок останется на месте.
 - **Нужен ли класс Ship?** Нет, поведение определяется `IShootable`.
+- **Почему два одинаковых GUID не конфликтуют между играми?** В каждом игровом Scope свой экземпляр реестра; тест публикует один GUID через обе фабрики независимо.
