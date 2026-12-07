@@ -62,12 +62,10 @@ public class DynamicAdapterFactoryTests : IocFixture
     }
 
     [Fact]
-    public void Adapter_ThrowsNotSupportedException_WhenNonPropertyMethodInvoked()
+    public void FactoryRejectsNonPropertyMethodBeforeCreatingAdapter()
     {
-        var item = new GameItem();
-        var adapter = new DynamicAdapterFactory<ITestUnsupportedMethodAdapter>().Create(item);
-
-        Assert.Throws<NotSupportedException>(() => adapter.DoWork());
+        var error = Assert.Throws<TypeInitializationException>(() => new DynamicAdapterFactory<ITestUnsupportedMethodAdapter>());
+        Assert.IsType<NotSupportedException>(error.InnerException);
     }
 
     private sealed class ActionCommand(Action action) : SpaceBattle.Lib.ICommand

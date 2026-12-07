@@ -6,6 +6,8 @@ public sealed class CommandRegistrationDescriptor
     public Type InterfaceType { get; }
     public string CommandDependencyName => "Commands." + CommandType.Name[..^"Command".Length];
     public string AdapterDependencyName => "Adapters." + InterfaceType.Name;
+    public string QualifiedCommandDependencyName => "Commands." + CommandType.FullName!.Replace('.', '_');
+    public string QualifiedAdapterDependencyName => "Adapters." + InterfaceType.FullName!.Replace('.', '_') + "Adapter";
     public CommandRegistrationDescriptor(Type commandType, Type interfaceType) { ArgumentNullException.ThrowIfNull(commandType); ArgumentNullException.ThrowIfNull(interfaceType); CommandType = commandType; InterfaceType = interfaceType; }
     public Func<object[], object> CompileAdapterFactoryStrategy()
     {
@@ -20,7 +22,7 @@ public sealed class CommandRegistrationDescriptor
     {
         var args = System.Linq.Expressions.Expression.Parameter(typeof(object[]), "args");
         var resolve = typeof(IoC).GetMethods().Single(m => m.Name == "Resolve" && m.GetParameters().Length == 2).MakeGenericMethod(InterfaceType);
-        var adapter = System.Linq.Expressions.Expression.Call(resolve, System.Linq.Expressions.Expression.Constant(AdapterDependencyName), args);
+        var adapter = System.Linq.Expressions.Expression.Call(resolve, System.Linq.Expressions.Expression.Constant(QualifiedAdapterDependencyName), args);
         var command = System.Linq.Expressions.Expression.New(CommandType.GetConstructor([InterfaceType])!, adapter);
         return System.Linq.Expressions.Expression.Lambda<Func<object[], object>>(System.Linq.Expressions.Expression.Convert(command, typeof(object)), args).Compile();
     }

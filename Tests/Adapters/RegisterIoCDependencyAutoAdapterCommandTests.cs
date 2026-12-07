@@ -1,4 +1,6 @@
 using SpaceBattle.Lib;
+using System.Reflection;
+using System.Reflection.Emit;
 using Xunit;
 
 namespace SpaceBattle.Tests;
@@ -9,6 +11,7 @@ public class RegisterIoCDependencyAutoAdapterCommandTests : IocFixture
     public void Constructor_ThrowsArgumentNullException_WhenAssembliesIsNull()
     {
         Assert.Throws<ArgumentNullException>(() => new RegisterIoCDependencyAutoAdapterCommand(null!));
+        Assert.Throws<ArgumentNullException>(() => new RegisterIoCDependencyAutoAdapterCommand([null!]));
     }
 
     [Fact]
@@ -70,6 +73,61 @@ public class RegisterIoCDependencyAutoAdapterCommandTests : IocFixture
         rotateCmd.Execute();
 
         Assert.Equal(new Angle(3), item.GetProperty("Angle"));
+
+        IoC.Resolve<ICommand>("Commands.SpaceBattle_Tests_AdapterTestRotateCommand", item).Execute();
+        Assert.Equal(new Angle(5), item.GetProperty("Angle"));
+    }
+
+    [Fact]
+    public void RegisteringWithAnExistingLocalKeyLeavesEntirePlanUnpublished()
+    {
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.AdapterTestRotate", _ => 42).Execute();
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([typeof(AdapterTestRotateCommand).Assembly]);
+        Assert.Throws<InvalidOperationException>(registrar.Execute);
+        Assert.Equal(42, IoC.Resolve<int>("Commands.AdapterTestRotate"));
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<ICommand>("Commands.AdapterTestMove", new GameItem()));
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<IRotating>("Adapters.IRotating", new GameItem()));
+    }
+
+    [Fact]
+    public void InheritedPropertiesAndSharedAdapterAreRegisteredOnlyOnce()
+    {
+        var assembly = typeof(AdapterTestDerivedCommand).Assembly;
+        new RegisterIoCDependencyAutoAdapterCommand([assembly, assembly]).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Properties.Value", _ => 7).Execute();
+        var item = new GameItem();
+        IoC.Resolve<ICommand>("Commands.AdapterTestDerived", item).Execute();
+        IoC.Resolve<ICommand>("Commands.AdapterTestShared", item).Execute();
+        Assert.Equal(7, IoC.Resolve<IAdapterTestDerived>("Adapters.SpaceBattle_Tests_IAdapterTestDerivedAdapter", item).Value);
+    }
+
+    [Fact]
+    public void AmbiguousShortCommandNameRejectsEntirePlan()
+    {
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("AdapterCollisionCases"), AssemblyBuilderAccess.Run);
+        var module = assembly.DefineDynamicModule("Commands");
+        foreach (var name in new[] { "First.ClashCommand", "Second.ClashCommand" })
+        {
+            var command = module.DefineType(name, TypeAttributes.Public, typeof(AdapterCollisionCommandBase));
+            var constructor = command.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(IMoving)]);
+            var il = constructor.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Call, typeof(AdapterCollisionCommandBase).GetConstructor(Type.EmptyTypes)!);
+            il.Emit(OpCodes.Ret);
+            command.CreateType();
+        }
+
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([assembly]);
+        var error = Assert.Throws<InvalidOperationException>(registrar.Execute);
+        Assert.Contains("Commands.Clash", error.Message);
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<ICommand>("Commands.First_ClashCommand", new GameItem()));
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<IMoving>("Adapters.IMoving", new GameItem()));
+    }
+
+    public abstract class AdapterCollisionCommandBase : ICommand
+    {
+        public AdapterCollisionCommandBase() { }
+        public void Execute() { }
     }
 
     [Fact]
