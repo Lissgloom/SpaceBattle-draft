@@ -1,57 +1,46 @@
 # combat
 
-## 1. Назначение
-Урон, отключение и определение победителя.
+## 1. Назначение и связь с `С пар`
 
-## 2. Добавленные файлы
-- Core/Combat/ApplyDamageCommand.cs
-- Core/Combat/CheckGameOverCommand.cs
-- Core/Combat/DisableEntityCommand.cs
-- Core/Combat/IDamageApplicable.cs
-- Core/Combat/IEntityDisableContext.cs
-- Core/Combat/IGameOverCheckable.cs
-- Core/Combat/RegisterIoCDependencyCombatCommand.cs
-- Tests/Combat/CombatArchitectureTests.cs
-- Tests/Combat/CombatBoundaryTests.cs
-- Tests/Combat/CombatConstructorTests.cs
-- Tests/Combat/CombatTests.cs
-- docs/combat.md
+`5) 12.10.md` и `7) 26.10.md` §5–6 задают архитектуру отдельных игровых команд. Здесь на ней реализованы урон, отключение сущности и решение о конце игры.
 
-## 3. Публичные типы модуля
-ApplyDamageCommand, CheckGameOverCommand, DisableEntityCommand, IDamageApplicable, IEntityDisableContext, IGameOverCheckable, RegisterIoCDependencyCombatCommand.
+## 2. Состав модуля
 
-## 4. Выполнение и решения аудита
-IDamageApplicable и IEntityDisableContext разделяют Health/Damage и Health/IsActive; IGameOverCheckable видит только команды/результат. Широкий IDamageable удалён. Отрицательные значения запрещены до setter.
+**Core**
 
-## 5. IoC и Scope
-Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
-определяют контекст разрешения, а не транзакции, синхронизацию или автоматический lifetime.
-IoC-тесты используют IocFixture: независимый корень, восстановление прежнего Scope.
-ThreadLocal не распространяется через await. Общая инфраструктурная readonly ThreadLocal-ссылка
-разрешена; общего mutable Singleton-реестра игры нет.
-Литералы ключей и зависимостей в исходниках:
-- `Adapters.IDamageApplicable`
-- `Adapters.IEntityDisableContext`
-- `Adapters.IGameOverCheckable`
-- `Commands.ApplyDamage`
-- `Commands.CheckGameOver`
-- `Commands.DisableEntity`
-- `IoC.Register`
+- `Core/Combat/ApplyDamageCommand.cs`
+- `Core/Combat/CheckGameOverCommand.cs`
+- `Core/Combat/DisableEntityCommand.cs`
+- `Core/Combat/IDamageApplicable.cs`
+- `Core/Combat/IEntityDisableContext.cs`
+- `Core/Combat/IGameOverCheckable.cs`
+- `Core/Combat/RegisterIoCDependencyCombatCommand.cs`
 
-## 6. Проверки
-07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 90; 242/242; 142/142.
-Проверка окончания игры валидирует весь список команд-участниц и публикует один неизменяемый `GameOverResult`. Список операций проверяет `MacroCommand` из родительской ветки до применения урона.
-Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
-Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
-Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
-невалидные входы, ошибки зависимостей и добавленные граничные/конкурентные случаи.
+**Tests**
 
-## 7. Отче наш и будущая стыковка
-Игровые команды: один узкий интерфейс, null guard, void Execute, без прямого Resolve.
-Регистрации/адаптеры/фабрики/scope-команды — отдельная инфраструктура.
-Конкретных игровых сущностей нет. Общие контракты берутся из dev; тестовые классы
-имеют уникальные имена, конфликтующий ArchitectureContractTests удалён.
-Diff относительно dev строго Added. Общие файлы и CI не меняются в feature.
-MacroCommand не откатывает изменения; падающие setter/внешние эффекты требуют отдельного
-атомарного backend. Зелёная изолированная ветка не доказывает совместимость всех runtime-регистраций.
+- `Tests/Combat/CombatArchitectureTests.cs`
+- `Tests/Combat/CombatBoundaryTests.cs`
+- `Tests/Combat/CombatConstructorTests.cs`
+- `Tests/Combat/CombatTests.cs`
+
+## 3. Поток выполнения, IoC и Scope
+
+. `ApplyDamageCommand` проверяет вход и уменьшает здоровье с нижней границей ноль.
+. `DisableEntityCommand` исполняет план отключения через узкую роль.
+. `CheckGameOverCommand` проверяет команды участников и публикует единый `GameOverResult`.
+
+Ключи: `Commands.ApplyDamage`, `Commands.DisableEntity`, `Commands.CheckGameOver`; адаптеры: `Adapters.IDamageApplicable`, `Adapters.IEntityDisableContext`, `Adapters.IGameOverCheckable`. Хост предоставляет адаптеры в игровом `Scope`.
+
+## 4. Тесты и проверенные сценарии
+
+Локальный Release-прогон **до docs-прохода**: `e575124`, **90 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 242/242 · 142/142. Повторный запуск не выполнялся.
+
+Проверены отрицательное здоровье/урон, насыщение нулём, недопустимый план и команды участников без публикации результата, разрешение фабрик и выявление победителя по различным командам.
+
+## 5. «Отче наш», границы и шпаргалка
+
+**Чек-лист:** урон, отключение и итог — разные узкие контракты; подстановка через адаптер, правила сборки вне команд (SOLID), глобального экземпляра нет. **Граница:** хост задаёт порядок и публикацию событий; единый результат не превращает три команды в транзакцию.
+
+- **Два выживших одной команды — два победителя?** Нет, учитываются разные команды, не количество участников.
+- **Где код реагирует на отрицательный урон?** В команде урона до записи здоровья.
+- **Гарантирует ли результат откат Disable?** Нет, это независимая операция.
