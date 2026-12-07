@@ -16,7 +16,7 @@
 FireCommand, IShootable, IWeaponized.
 
 ## 4. Выполнение и решения аудита
-FireCommand читает все входы, проверяет null и размерности, затем вызывает один IWeaponized.Initialize. Три setter удалены. Атомарный backend инициализатора предоставляет интеграция; при невалидных входах он не вызывается. Собственных ключей IoC нет.
+`FireCommand` валидирует входы и вызывает `IWeaponized.Initialize`. `ProjectileInitializer` подготавливает неизменяемый снимок и публикует его единственным `TryAdd` в `ProjectileRegistry` игры. Невалидные входы не создают запись, дубликат ID не заменяет существующую. Собственных ключей IoC нет.
 
 ## 5. IoC и Scope
 Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
@@ -28,8 +28,8 @@ ThreadLocal не распространяется через await. Общая �
 - Собственных строковых IoC-регистраций нет.
 
 ## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 68; 159/159; 86/86.
+07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 87; 257/257; 124/124.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
 Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,
