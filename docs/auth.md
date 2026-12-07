@@ -8,6 +8,7 @@
 - Core/Authorization/AuthTreeRepository.cs
 - Core/Authorization/CheckPermissionCommand.cs
 - Core/Authorization/IAuthRepository.cs
+- Core/Authorization/IAuthenticatedPrincipal.cs
 - Core/Authorization/IPermissionAddContext.cs
 - Core/Authorization/IPermissionAddRepository.cs
 - Core/Authorization/IPermissionCheckContext.cs
@@ -18,6 +19,7 @@
 - Core/Authorization/RemovePermissionCommand.cs
 - Tests/Authorization/AuthArchitectureTests.cs
 - Tests/Authorization/AuthCommandsTests.cs
+- Tests/Authorization/AuthConcurrencyTests.cs
 - Tests/Authorization/AuthCoverageBoundaryTests.cs
 - Tests/Authorization/AuthTestContext.cs
 - Tests/Authorization/AuthTreeRepositoryTests.cs
@@ -28,7 +30,9 @@
 AddPermissionCommand, AuthTreeRepository, CheckPermissionCommand, IAuthRepository, IPermissionAddContext, IPermissionAddRepository, IPermissionCheckContext, IPermissionCheckRepository, IPermissionRemoveContext, IPermissionRemoveRepository, RegisterAuthDependenciesCommand, RemovePermissionCommand.
 
 ## 4. Выполнение и решения аудита
-Весь чужой collision-код/тесты и Specs.MoveWithCollisionCheck удалены. IPermissionCheck/Add/RemoveContext используют соответствующие узкие repository-роли. IAuthorizable удалён. AuthTreeRepository глубоко копирует дерево и множества; работает в последовательном игровом исполнении. Разделяемый между потоками экземпляр требует внешней синхронизации. Изменение прав допускает только доверенный внешний policy-layer.
+`CheckPermissionCommand` читает идентификатор субъекта из `IAuthenticatedPrincipal`, полученного адаптером от доверенного хоста после аутентификации. Не связывайте этот контракт с клиентским полем ID. Помещайте проверку перед защищённым действием в исполняемую игровым актором макрокоманду. Проверка отдельна от аудита и администрирования прав.
+
+`AuthTreeRepository` глубоко копирует исходное дерево и сериализует чтение и изменения на одном экземпляре. Регистрируйте новый репозиторий в каждом игровом `Scope`: наследование родительской регистрации само по себе не изолирует права. Изменение прав доступно только доверенному слою сборки приложения.
 
 ## 5. IoC и Scope
 Статический IoC из dev, без IIoc. Scopes.New/Current/Current.Set и иерархия родителей
@@ -47,8 +51,9 @@ ThreadLocal не распространяется через await. Общая �
 - `IoC.Register`
 
 ## 6. Проверки
-23.11.2026: dotnet restore; Release -warnaserror --no-restore, 0 ошибок/предупреждений;
-xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 70; 213/213; 108/108.
+07.12.2026: Release -warnaserror, 0 ошибок/предупреждений;
+xUnit --no-build с XPlat Code Coverage. Тесты; строки; ветви: 83; 253/253; 118/118.
+Проверены конкурентные изменения ACL, изоляция соседних игровых Scope и отказ без доверенного принципала.
 Пропусков нет. Это фактические числители/знаменатели SpaceBattle.Lib, без исключения классов.
 Coverage/TestResults удаляются сразу после чтения XML. CI/PR не запускались.
 Точный набор сценариев находится в перечисленных тестах: нормальное выполнение,

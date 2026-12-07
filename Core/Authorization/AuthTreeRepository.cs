@@ -2,6 +2,7 @@ namespace SpaceBattle.Lib;
 
 public class AuthTreeRepository : IAuthRepository
 {
+    private readonly object _gate = new();
     private readonly IDictionary<string, IDictionary<string, HashSet<string>>> _tree;
 
     public AuthTreeRepository()
@@ -24,7 +25,7 @@ public class AuthTreeRepository : IAuthRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(objectId);
         ArgumentException.ThrowIfNullOrWhiteSpace(action);
 
-        return _tree.TryGetValue(subjectId, out var objects)
+        lock (_gate) return _tree.TryGetValue(subjectId, out var objects)
             && objects.TryGetValue(objectId, out var actions)
             && actions.Contains(action);
     }
@@ -35,6 +36,11 @@ public class AuthTreeRepository : IAuthRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(objectId);
         ArgumentException.ThrowIfNullOrWhiteSpace(action);
 
+        lock (_gate) AddValidatedPermission(subjectId, objectId, action);
+    }
+
+    private void AddValidatedPermission(string subjectId, string objectId, string action)
+    {
         if (!_tree.TryGetValue(subjectId, out var objects))
         {
             objects = new Dictionary<string, HashSet<string>>();
@@ -56,6 +62,11 @@ public class AuthTreeRepository : IAuthRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(objectId);
         ArgumentException.ThrowIfNullOrWhiteSpace(action);
 
+        lock (_gate) RemoveValidatedPermission(subjectId, objectId, action);
+    }
+
+    private void RemoveValidatedPermission(string subjectId, string objectId, string action)
+    {
         if (!_tree.TryGetValue(subjectId, out var objects)
             || !objects.TryGetValue(objectId, out var actions)
             || !actions.Remove(action))

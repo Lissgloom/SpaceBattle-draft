@@ -1,0 +1,67 @@
+using SpaceBattle.Lib;
+using Xunit;
+
+namespace SpaceBattle.Tests;
+
+public sealed class AuthConcurrencyTests
+{
+    [Fact]
+    public void ParallelUpdatesAndChecksPreserveIndependentGrants()
+    {
+        var acl = new AuthTreeRepository();
+        Parallel.For(0, 128, i =>
+        {
+            var action = $"Action{i}";
+            acl.AddPermission("user", "object", action);
+            Assert.True(acl.CheckPermission("user", "object", action));
+        });
+        Parallel.For(0, 128, i =>
+        {
+            var action = $"Action{i}";
+            Assert.True(acl.CheckPermission("user", "object", action));
+            acl.RemovePermission("user", "object", action);
+            Assert.False(acl.CheckPermission("user", "object", action));
+        });
+    }
+
+    [Fact]
+    public void SiblingGameScopesDoNotInheritEachOthersGrants()
+    {
+        var parent = new Scope();
+        var first = new Scope(parent);
+        var second = new Scope(parent);
+        Parallel.Invoke(
+            () => Run(first, "Move", "Rotate"),
+            () => Run(second, "Rotate", "Move"));
+
+        static void Run(Scope scope, string allowed, string denied)
+        {
+            new InSeparateScopeCommand(new ActionCommand(() =>
+            {
+                new RegisterAuthDependenciesCommand(new AuthTreeRepository()).Execute();
+                var acl = IoC.Resolve<IAuthRepository>("Authorization.Repository");
+                acl.AddPermission("user", "object", allowed);
+                new CheckPermissionCommand(new AuthTestContext(acl, "user", "object", allowed)).Execute();
+                Assert.Throws<UnauthorizedAccessException>(() =>
+                    new CheckPermissionCommand(new AuthTestContext(acl, "user", "object", denied)).Execute());
+            }), scope).Execute();
+        }
+    }
+
+    [Fact]
+    public void CheckUsesAuthenticatedPrincipalAndRejectsMissingPrincipal()
+    {
+        var acl = new AuthTreeRepository();
+        acl.AddPermission("owner", "object", "Move");
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            new CheckPermissionCommand(new AuthTestContext(acl, "guest", "object", "Move")).Execute());
+        Assert.Throws<ArgumentNullException>(() => new CheckPermissionCommand(new MissingPrincipalContext(acl)).Execute());
+    }
+
+    private sealed record MissingPrincipalContext(IPermissionCheckRepository Repository) : IPermissionCheckContext
+    {
+        public IAuthenticatedPrincipal Principal => null!;
+        public string ObjectId => "object";
+        public string Action => "Move";
+    }
+}

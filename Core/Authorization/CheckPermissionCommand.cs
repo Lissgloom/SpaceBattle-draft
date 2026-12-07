@@ -15,10 +15,15 @@ public class CheckPermissionCommand : ICommand
         var repository = _context.Repository;
         ArgumentNullException.ThrowIfNull(repository);
 
-        if (!repository.CheckPermission(_context.SubjectId, _context.ObjectId, _context.Action))
+        var principal = _context.Principal;
+        ArgumentNullException.ThrowIfNull(principal);
+        var subjectId = principal.SubjectId;
+        var objectId = _context.ObjectId;
+        var action = _context.Action;
+        if (!repository.CheckPermission(subjectId, objectId, action))
         {
             throw new UnauthorizedAccessException(
-                $"Access denied: Subject '{_context.SubjectId}' cannot perform '{_context.Action}' on '{_context.ObjectId}'.");
+                $"Access denied: Subject '{subjectId}' cannot perform '{action}' on '{objectId}'.");
         }
     }
 }
