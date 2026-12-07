@@ -1,0 +1,114 @@
+using System.Text.Json;
+using SpaceBattle.Lib;
+using Xunit;
+
+namespace SpaceBattle.Tests;
+
+public sealed class ProxyBarrierScenarioTests
+{
+    [Fact]
+    public async Task SilentExpectedProxyTimesOutOnceAndItsLateReplyCannotPolluteNextTurn()
+    {
+        const string game = "game";
+        const long generation = 7;
+        var generations = new GameGenerationState();
+        generations.Advance(game, generation);
+        var clock = new TurnClock();
+        var queue = new TurnQueue();
+        var timeout = TimeSpan.FromMilliseconds(50);
+        var watchdog = TimeSpan.FromSeconds(5);
+        int position = 0, wakes = 0;
+        AgentTurnCoordinator Route(string agent, int amount) => new(generations,
+            new TrustedAgentActionRouter(game, agent, generations, queue,
+                new Dictionary<string, Func<AgentActionMessage, ICommand>>
+                {
+                    ["Step"] = _ => new ActionCommand(() => position = checked(position + amount))
+                }));
+        var agentA = Route("AgentA", 1);
+        var agentB = Route("AgentB", 10);
+        AgentResponseBarrier Start(long turn) => new(turn, ["AgentA", "AgentB"], timeout, clock,
+            new ActionCommand(() => Interlocked.Increment(ref wakes)));
+
+        var first = Start(generation);
+        var active = new TurnProxy(game, "AgentA", new BarrierTurnCoordinator(agentA, first));
+        Assert.True(active.Play(generation));
+        Assert.Single(queue.Commands);
+        Assert.False(first.Record(generation, "AgentA")); // Already counted by the coordinator.
+        clock.Advance(timeout - TimeSpan.FromTicks(1));
+        Assert.False(first.Completion.IsCompleted);
+        Assert.Equal(0, Volatile.Read(ref wakes));
+        Assert.Equal(0, position);
+
+        clock.Advance(TimeSpan.FromTicks(1));
+        Assert.False(await first.Completion.WaitAsync(watchdog));
+        clock.Advance(timeout);
+        Assert.Equal(1, Volatile.Read(ref wakes));
+        queue.Commands.Dequeue().Execute();
+        Assert.Equal(1, position);
+        const long next = generation + 1;
+        generations.Advance(game, next);
+        Assert.True(generations.IsCurrent(game, next));
+
+        var second = Start(next);
+        var delayed = new TurnProxy(game, "AgentB", new BarrierTurnCoordinator(agentB, second));
+        Assert.False(delayed.Play(generation));
+        Assert.Empty(queue.Commands);
+        Assert.Equal(1, position);
+        Assert.True(new TurnProxy(game, "AgentA", new BarrierTurnCoordinator(agentA, second)).Play(next));
+        Assert.False(second.Completion.IsCompleted);
+        Assert.True(delayed.Play(next));
+        Assert.True(await second.Completion.WaitAsync(watchdog));
+        clock.Advance(timeout);
+        Assert.Equal(2, Volatile.Read(ref wakes));
+        Assert.Equal(2, queue.Commands.Count);
+        queue.Commands.Dequeue().Execute();
+        queue.Commands.Dequeue().Execute();
+        Assert.Equal(12, position);
+        Assert.Empty(queue.Commands);
+    }
+
+    private sealed class TurnProxy(string game, string agent, IAgentTurnCoordinator route)
+    {
+        public bool Play(long generation) => route.Accept(new AgentActionMessage(game, agent, generation,
+            "Step", new Dictionary<string, JsonElement>()));
+    }
+
+    private sealed class TurnQueue : ICommandReceiver
+    {
+        public Queue<ICommand> Commands { get; } = new();
+        public void Receive(ICommand command) => Commands.Enqueue(command);
+    }
+
+    // WaitAsync requests a one-shot timer. Advance fires it synchronously at the exact deadline.
+    private sealed class TurnClock : TimeProvider
+    {
+        private long _ticks;
+        private TurnTimer? _timer;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _ticks;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Assert.Equal(Timeout.InfiniteTimeSpan, period);
+            return _timer = new TurnTimer(checked(_ticks + dueTime.Ticks), () => callback(state));
+        }
+
+        public void Advance(TimeSpan delta)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(delta, TimeSpan.Zero);
+            _ticks = checked(_ticks + delta.Ticks);
+            _timer?.FireIfDue(_ticks);
+        }
+    }
+
+    private sealed class TurnTimer(long deadline, Action callback) : ITimer
+    {
+        private int _closed;
+        public void FireIfDue(long ticks)
+        {
+            if (ticks >= deadline && Interlocked.Exchange(ref _closed, 1) == 0) callback();
+        }
+        public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException("One-shot test timer.");
+        public void Dispose() => Interlocked.Exchange(ref _closed, 1);
+        public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+    }
+}
