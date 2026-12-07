@@ -1,2 +1,5 @@
 namespace SpaceBattle.Lib;
-public interface IGameItem { object GetProperty(string name); void SetProperty(string name, object value); }
+public interface IGameItem : IReadOnlyGameItem
+{
+    void SetProperty(string name, object value);
+}
