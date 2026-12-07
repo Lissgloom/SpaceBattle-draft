@@ -1,6 +1,5 @@
 namespace SpaceBattle.Lib;
 
-// Replaces only candidate selection; keeps the existing narrowphase contract and outputs.
 public sealed class SpatialCollisionCheckContext : ICollisionCheckable
 {
     private readonly ICollisionCheckable _context;

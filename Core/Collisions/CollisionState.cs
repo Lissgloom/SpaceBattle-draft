@@ -1,6 +1,5 @@
 namespace SpaceBattle.Lib;
 
-/// <summary>Immutable N-dimensional displacement and relative velocity, in long coordinates.</summary>
 public sealed class CollisionState : IEquatable<CollisionState>
 {
     private readonly long[] _position;

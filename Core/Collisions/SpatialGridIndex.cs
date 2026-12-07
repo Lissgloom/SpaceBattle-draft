@@ -11,7 +11,6 @@ public interface ISpatialGridWriter
     bool Remove(ICollisionObject item);
 }
 
-// Worker-owned index. Publish position changes with Upsert before checking collisions.
 public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGridWriter
 {
     private const int MaxVisitedCells = 65_536;
@@ -75,7 +74,6 @@ public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGrid
         var center = Coordinates(target);
         var neighbor = center.Select(value => value - _radius).ToArray();
         var result = new List<ICollisionObject>();
-        // Enumerate only the bounded neighborhood; all coordinates and offsets fit in long.
         while (true)
         {
             if (_cells.TryGetValue(Key(neighbor), out var bucket))
@@ -107,7 +105,6 @@ public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGrid
         return coordinates;
     }
 
-    // Invariant signed decimal coordinates separated by commas form an unambiguous value key.
     private static string Key(long[] coordinates) => string.Join(',', coordinates.Select(
         coordinate => coordinate.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 }

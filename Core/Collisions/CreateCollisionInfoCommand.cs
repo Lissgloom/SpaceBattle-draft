@@ -29,8 +29,6 @@ public sealed class CreateCollisionInfoCommand : ICommand
         _context.RelativeStates = result;
     }
 
-    // The discrete swept path uses Round(ToEven), matching the original 2D sampling.
-    // Solve the possible tick interval per point pair instead of iterating billions of ticks.
     private static bool HasCollisionOnPath(Point[] first, Point[] second, CollisionState state)
     {
         long steps = 0;
@@ -61,7 +59,6 @@ public sealed class CreateCollisionInfoCommand : ICommand
             }
             if (!possible || lower > upper) continue;
             long from = (long)Math.Ceiling(lower), to = (long)Math.Floor(upper);
-            // At most boundary rounding may exclude the first candidate; the next is interior.
             for (long tick = from; tick <= to && tick <= from + 1; tick++)
             {
                 bool matches = true;
