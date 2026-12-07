@@ -6,7 +6,7 @@ namespace SpaceBattle.Tests;
 public sealed class ForwardingGameProxyTests
 {
     [Fact]
-    public async Task ClosedMailboxRejectsWithoutDroppingProxyHead()
+    public async Task ClosedMailboxCompletesProxyWithUndeliveredCommands()
     {
         var scheduler = new GameScheduler(1, 1, TimeSpan.Zero, new FailOnceClock(), Fail);
         var game = scheduler.AddGame(new Scope(), 1);
@@ -16,8 +16,10 @@ public sealed class ForwardingGameProxyTests
         other.Receive(new ActionCommand(() => closed.SetResult()));
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var proxy = new ForwardingGameProxy(game, 1);
-        proxy.Receive(new EmptyCommand());
+        var undelivered = new EmptyCommand();
+        proxy.Receive(undelivered);
         proxy.Execute();
+        Assert.Same(undelivered, Assert.Single(await proxy.Closed.WaitAsync(TimeSpan.FromSeconds(5))));
         Assert.Throws<InvalidOperationException>(() => game.Receive(new EmptyCommand()));
         scheduler.SoftStop();
         await Assert.ThrowsAsync<AggregateException>(() => scheduler.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
@@ -53,15 +55,16 @@ public sealed class ForwardingGameProxyTests
             Assert.Equal(0, Volatile.Read(ref delivered));
             gameA.Wake(); gameB.Wake();
             await Task.WhenAll(drainedA.Task, drainedB.Task).WaitAsync(TimeSpan.FromSeconds(5));
-            toA.Execute(); toB.Execute();
             await allDelivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             toA.Execute(); toB.Execute();
         }
         finally { a.SoftStop(); b.SoftStop(); }
         await Task.WhenAll(a.Completion, b.Completion).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(2, delivered);
-        toA.Receive(new EmptyCommand());
-        toA.Execute(); // stopped destination never accepts the retained head
+        var undelivered = new EmptyCommand();
+        toA.Receive(undelivered);
+        toA.Execute();
+        Assert.Same(undelivered, Assert.Single(await toA.Closed.WaitAsync(TimeSpan.FromSeconds(5))));
 
         void Delivered()
         {
@@ -74,6 +77,58 @@ public sealed class ForwardingGameProxyTests
             proxy.Execute();
             done.SetResult();
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosingFullDestinationSchedulesTerminalRetryAndPreservesFifo(bool stopScheduler)
+    {
+        var scheduler = new GameScheduler(2, 1, TimeSpan.Zero, TimeProvider.System, Fail);
+        var game = scheduler.AddGame(new Scope(), 1);
+        var source = scheduler.AddGame(new Scope(), 1);
+        var fullCommandRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        game.Pause();
+        game.Receive(new ActionCommand(fullCommandRan.SetResult));
+        var proxy = new ForwardingGameProxy(game, 2);
+        var first = new EmptyCommand();
+        var second = new EmptyCommand();
+        proxy.Receive(first);
+        proxy.Receive(second);
+        Assert.Throws<InvalidOperationException>(() => proxy.Receive(new EmptyCommand()));
+        source.Receive(new ActionCommand(() => { proxy.Execute(); attempted.SetResult(); }));
+        try
+        {
+            await attempted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(proxy.Closed.IsCompleted);
+            proxy.Execute();
+            if (stopScheduler) scheduler.SoftStop();
+            else game.SoftStop();
+            Assert.Equal(new ICommand[] { first, second }, await proxy.Closed.WaitAsync(TimeSpan.FromSeconds(5)));
+            await fullCommandRan.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Throws<InvalidOperationException>(() => proxy.Receive(new EmptyCommand()));
+            proxy.Execute();
+        }
+        finally { scheduler.SoftStop(); }
+        await scheduler.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void ProxyAndRouteRejectInvalidArguments()
+    {
+        var scheduler = new GameScheduler(1, 1, TimeSpan.Zero, TimeProvider.System, Fail);
+        var game = scheduler.AddGame(new Scope(), 1);
+        try
+        {
+            Assert.Throws<ArgumentNullException>(() => new ForwardingGameProxy(null!, 1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new ForwardingGameProxy(game, 0));
+            var proxy = new ForwardingGameProxy(game, 1);
+            Assert.Throws<ArgumentNullException>(() => proxy.Receive(null!));
+            Assert.Throws<ArgumentNullException>(() => game.TryForward(null!, proxy.Execute));
+            Assert.Throws<ArgumentNullException>(() => game.TryForward(new EmptyCommand(), null!));
+        }
+        finally { scheduler.SoftStop(); }
     }
 
     private static ICommand Fail(ICommand _, Exception error) => new ActionCommand(() => throw error);

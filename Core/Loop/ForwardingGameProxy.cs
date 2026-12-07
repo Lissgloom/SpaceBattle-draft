@@ -1,29 +1,76 @@
 namespace SpaceBattle.Lib;
 
+public enum ForwardingResult { Accepted, Full, Closed }
+
+public interface IForwardingRoute
+{
+    ForwardingResult TryForward(ICommand command, Action retryWhenReady);
+}
+
 public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
 {
-    private readonly GameScheduler.ScheduledGame _destination;
-    private readonly BoundedCommandQueue _pending;
-    private readonly object _drain = new();
+    private readonly IForwardingRoute _destination;
+    private readonly Queue<ICommand> _pending = new();
+    private readonly int _capacity;
+    private readonly object _gate = new();
+    private readonly TaskCompletionSource<IReadOnlyList<ICommand>> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _waiting;
 
-    public ForwardingGameProxy(GameScheduler.ScheduledGame destination, int capacity)
+    public ForwardingGameProxy(IForwardingRoute destination, int capacity)
     {
         ArgumentNullException.ThrowIfNull(destination);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         _destination = destination;
-        _pending = new BoundedCommandQueue(capacity);
+        _capacity = capacity;
     }
 
-    public void Receive(ICommand command) => _pending.Receive(command);
+    public Task<IReadOnlyList<ICommand>> Closed => _closed.Task;
 
-    // Keep the head across quanta until the destination explicitly accepts it.
-    private ICommand? _head;
+    public void Receive(ICommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        lock (_gate)
+        {
+            if (Closed.IsCompleted) throw new InvalidOperationException("The forwarding route is closed.");
+            if (_pending.Count == _capacity) throw new InvalidOperationException("The forwarding queue is full.");
+            _pending.Enqueue(command);
+        }
+    }
 
     public void Execute()
     {
-        lock (_drain)
+        lock (_gate)
         {
-            if (_head is null && _pending.Size != 0) _head = _pending.Pull();
-            if (_head is not null && _destination.TryReceiveForwarded(_head)) _head = null;
+            if (!_waiting) ForwardPending();
+        }
+    }
+
+    private void Retry()
+    {
+        lock (_gate)
+        {
+            _waiting = false;
+            ForwardPending();
+        }
+    }
+
+    private void ForwardPending()
+    {
+        while (_pending.TryPeek(out var head))
+        {
+            var result = _destination.TryForward(head, Retry);
+            if (result == ForwardingResult.Accepted)
+            {
+                _pending.Dequeue();
+                continue;
+            }
+            if (result == ForwardingResult.Full)
+            {
+                _waiting = true;
+                return;
+            }
+            _closed.SetResult(Array.AsReadOnly(_pending.ToArray()));
+            _pending.Clear();
         }
     }
 }

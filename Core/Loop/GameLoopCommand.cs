@@ -34,7 +34,6 @@ public class GameLoopCommand : ICommand
                 {
                     throw new AggregateException("The game loop and its error handler both failed.", ex, handlerError);
                 }
-                // A failing predicate/fetch must not spin forever without consuming work.
                 if (next is null) return;
             }
         }

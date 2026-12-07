@@ -3,7 +3,8 @@ namespace SpaceBattle.Lib;
 public sealed class GameScheduler
 {
     private readonly object _gate = new();
-    private readonly Queue<ScheduledGame> _ready = new();
+    private readonly Queue<Action> _ready = new();
+    private readonly Dictionary<ScheduledGame, List<Action>> _forwardingWaiters = new();
     private readonly HashSet<Scope> _scopes = new();
     private readonly TimeProvider _clock;
     private readonly TimeSpan _quantum;
@@ -53,6 +54,8 @@ public sealed class GameScheduler
         lock (_gate)
         {
             _stopping = true;
+            foreach (var retries in _forwardingWaiters.Values) ScheduleRetries(retries);
+            _forwardingWaiters.Clear();
             foreach (var game in _paused)
             {
                 game.Paused = false;
@@ -72,15 +75,26 @@ public sealed class GameScheduler
     {
         if (game.Paused || game.Scheduled || game.Mailbox.Size == 0) return;
         game.Scheduled = true;
-        _ready.Enqueue(game);
+        _ready.Enqueue(() => RunGame(game));
         Monitor.Pulse(_gate);
+    }
+
+    private void ScheduleRetries(List<Action> retries)
+    {
+        foreach (var retry in retries) _ready.Enqueue(retry);
+        Monitor.PulseAll(_gate);
+    }
+
+    private void NotifyForwarders(ScheduledGame game)
+    {
+        if (_forwardingWaiters.Remove(game, out var retries)) ScheduleRetries(retries);
     }
 
     private void Work()
     {
         while (true)
         {
-            ScheduledGame game;
+            Action slice;
             lock (_gate)
             {
                 while (_ready.Count == 0)
@@ -88,26 +102,41 @@ public sealed class GameScheduler
                     if (_stopping && _running == 0) return;
                     Monitor.Wait(_gate);
                 }
-                game = _ready.Dequeue();
+                slice = _ready.Dequeue();
                 _running++;
             }
 
-            try { new InSeparateScopeCommand(new ActionCommand(() => RunSlice(game)), game.Scope).Execute(); }
-            catch (Exception error)
-            {
-                _failures.Enqueue(error);
-                // An infrastructure failure must not requeue the same broken slice indefinitely.
-                lock (_gate) game.Mailbox.HardStop();
-            }
+            try { slice(); }
+            catch (Exception error) { _failures.Enqueue(error); }
             finally
             {
                 lock (_gate)
                 {
                     _running--;
-                    game.Scheduled = false;
-                    Offer(game);
                     if (_stopping) Monitor.PulseAll(_gate);
                 }
+            }
+        }
+    }
+
+    private void RunGame(ScheduledGame game)
+    {
+        try { new InSeparateScopeCommand(new ActionCommand(() => RunSlice(game)), game.Scope).Execute(); }
+        catch
+        {
+            lock (_gate)
+            {
+                game.Mailbox.HardStop();
+                NotifyForwarders(game);
+            }
+            throw;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                game.Scheduled = false;
+                Offer(game);
             }
         }
     }
@@ -123,6 +152,7 @@ public sealed class GameScheduler
             {
                 if (game.Paused || game.Mailbox.Size == 0) return;
                 command = game.Mailbox.Pull();
+                NotifyForwarders(game);
             }
             try { command.Execute(); }
             catch (Exception error)
@@ -139,7 +169,7 @@ public sealed class GameScheduler
         if (!_failures.IsEmpty) throw new AggregateException(_failures);
     }
 
-    public sealed class ScheduledGame : ICommandReceiver
+    public sealed class ScheduledGame : ICommandReceiver, IForwardingRoute
     {
         private readonly GameScheduler _owner;
         internal BoundedCommandQueue Mailbox { get; }
@@ -164,13 +194,34 @@ public sealed class GameScheduler
             }
         }
 
-        internal bool TryReceiveForwarded(ICommand command)
+        public ForwardingResult TryForward(ICommand command, Action retryWhenReady)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            ArgumentNullException.ThrowIfNull(retryWhenReady);
+            lock (_owner._gate)
+            {
+                if (_owner._stopping) return ForwardingResult.Closed;
+                var result = Mailbox.TryPushForwarded(command);
+                if (result == ForwardingResult.Accepted) _owner.Offer(this);
+                if (result == ForwardingResult.Full)
+                {
+                    if (!_owner._forwardingWaiters.TryGetValue(this, out var retries))
+                        _owner._forwardingWaiters.Add(this, retries = new List<Action>());
+                    retries.Add(retryWhenReady);
+                }
+                return result;
+            }
+        }
+
+        public void SoftStop()
         {
             lock (_owner._gate)
             {
-                if (_owner._stopping || !Mailbox.TryPushForwarded(command)) return false;
+                Mailbox.SoftStop();
+                Paused = false;
+                _owner._paused.Remove(this);
+                _owner.NotifyForwarders(this);
                 _owner.Offer(this);
-                return true;
             }
         }
 

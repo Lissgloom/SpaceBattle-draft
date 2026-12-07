@@ -1,6 +1,5 @@
 namespace SpaceBattle.Lib;
 
-// One loop instance has exactly one consumer. CanProceed claims the next command.
 public sealed class WorkerThreadLoop : IGameLoop
 {
     private readonly IWorkerMailbox _mailbox;
