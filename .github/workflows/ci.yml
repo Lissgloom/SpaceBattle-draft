@@ -32,7 +32,7 @@ jobs:
         run: dotnet restore SpaceBattle.sln
 
       - name: Build
-        run: dotnet build SpaceBattle.sln --configuration Release --no-restore
+        run: dotnet build SpaceBattle.sln --configuration Release -warnaserror --no-restore
 
       - name: Test with coverage
         run: |

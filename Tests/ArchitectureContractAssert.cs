@@ -13,6 +13,7 @@ public static class ArchitectureContractAssert
             if (type.Namespace == "Coverlet.Core.Instrumentation.Tracker" &&
                 type.Name.StartsWith(assembly.GetName().Name + "_", StringComparison.Ordinal)) continue;
             if (type.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) continue;
+            Assert.False(IsForbiddenTypeName(type.Name), $"Forbidden production type: {type.FullName}");
             Assert.DoesNotContain("Singleton", type.Name, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(type.GetProperties(flags), property => property.Name == "Instance" && property.PropertyType == type);
             foreach (var field in type.GetFields(flags))
@@ -25,6 +26,9 @@ public static class ArchitectureContractAssert
             }
         }
     }
+
+    internal static bool IsForbiddenTypeName(string name) => name.Split('`')[0] is
+        "IIoc" or "Ship" or "Asteroid" or "Bullet" or "Projectile" or "Player" or "Bag" or "Backpack";
 
     public static void GameCommand<T>() where T : ICommand
     {
