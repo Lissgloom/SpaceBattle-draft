@@ -7,11 +7,48 @@ namespace SpaceBattle.Tests;
 
 public class RegisterIoCDependencyAutoAdapterCommandTests : IocFixture
 {
+    [Theory]
+    [InlineData(AutoAdapterConflictPolicy.SkipExisting)]
+    [InlineData(AutoAdapterConflictPolicy.Overwrite)]
+    public void ExplicitPolicyKeepsOrReplacesManualRegistrationWithoutInvokingIt(AutoAdapterConflictPolicy policy)
+    {
+        int resolutions = 0;
+        var manual = new EmptyCommand();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.AdapterTestRotate", (object[] _) => { resolutions++; return manual; }).Execute();
+        new RegisterIoCDependencyAutoAdapterCommand([typeof(AdapterTestRotateCommand).Assembly], policy).Execute();
+        Assert.Equal(0, resolutions);
+        var item = new GameItem();
+        var command = IoC.Resolve<ICommand>("Commands.AdapterTestRotate", item);
+        if (policy == AutoAdapterConflictPolicy.SkipExisting) Assert.Same(manual, command);
+        else Assert.IsType<AdapterTestRotateCommand>(command);
+        Assert.IsType<AdapterTestMoveCommand>(IoC.Resolve<ICommand>("Commands.AdapterTestMove", item));
+    }
+
+    [Theory]
+    [InlineData(typeof(IUnsupportedAdapterEvent))]
+    [InlineData(typeof(IUnsupportedAdapterIndexer))]
+    [InlineData(typeof(IUnsupportedAdapterGeneric))]
+    [InlineData(typeof(IUnsupportedAdapterMethod))]
+    public void InvalidExplicitMemberAbortsEntirePlan(Type contract)
+    {
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand();
+        Assert.Throws<NotSupportedException>(() => registrar.Register([
+            new(typeof(AdapterTestMoveCommand), typeof(IMoving)),
+            new(typeof(AdapterTestRotateCommand), contract)]));
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<ICommand>("Commands.AdapterTestMove", new GameItem()));
+    }
+
+    public interface IUnsupportedAdapterEvent { event Action Changed; }
+    public interface IUnsupportedAdapterIndexer { int this[int index] { get; } }
+    public interface IUnsupportedAdapterGeneric { T Get<T>(); }
+    public interface IUnsupportedAdapterMethod { int Get(); }
+
     [Fact]
     public void Constructor_ThrowsArgumentNullException_WhenAssembliesIsNull()
     {
         Assert.Throws<ArgumentNullException>(() => new RegisterIoCDependencyAutoAdapterCommand(null!));
         Assert.Throws<ArgumentNullException>(() => new RegisterIoCDependencyAutoAdapterCommand([null!]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RegisterIoCDependencyAutoAdapterCommand([], (AutoAdapterConflictPolicy)42));
     }
 
     [Fact]

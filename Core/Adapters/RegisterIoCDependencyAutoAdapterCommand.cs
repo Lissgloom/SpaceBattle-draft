@@ -4,9 +4,14 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
 {
     private readonly System.Reflection.Assembly[] _assemblies;
     public RegisterIoCDependencyAutoAdapterCommand() : this( [typeof(ICommand).Assembly]) { }
-    public RegisterIoCDependencyAutoAdapterCommand(IEnumerable<System.Reflection.Assembly> assemblies)
+    private readonly AutoAdapterConflictPolicy _conflictPolicy;
+
+    public RegisterIoCDependencyAutoAdapterCommand(IEnumerable<System.Reflection.Assembly> assemblies,
+        AutoAdapterConflictPolicy conflictPolicy = AutoAdapterConflictPolicy.FailOnConflict)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
+        if (!Enum.IsDefined(conflictPolicy)) throw new ArgumentOutOfRangeException(nameof(conflictPolicy));
+        _conflictPolicy = conflictPolicy;
         _assemblies = assemblies.Distinct().ToArray();
         foreach (var assembly in _assemblies)
             ArgumentNullException.ThrowIfNull(assembly);
@@ -23,12 +28,16 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
         .Select(candidate => new CommandRegistrationDescriptor(candidate.Type, candidate.Parameter))
         .ToArray();
 
-    public void Execute()
+    public void Execute() => Register(DiscoverCommands());
+
+    public void Register(IEnumerable<CommandRegistrationDescriptor> descriptors)
     {
         var plan = new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal);
         var interfaces = new HashSet<Type>();
-        foreach (var descriptor in DiscoverCommands())
+        foreach (var descriptor in descriptors)
         {
+            if (!AdapterInterfaceContract.IsSupported(descriptor.InterfaceType))
+                throw new NotSupportedException($"Interface '{descriptor.InterfaceType.FullName}' must expose only supported properties.");
             if (interfaces.Add(descriptor.InterfaceType))
             {
                 var adapter = descriptor.CompileAdapterFactoryStrategy();
@@ -41,7 +50,7 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
             Add(descriptor.CommandDependencyName, command);
         }
 
-        new DependencyRegistrationCommand(plan, rejectExisting: true).Execute();
+        AutoAdapterScopePublication.Publish(IoC.Resolve<Scope>("Scopes.Current"), plan, _conflictPolicy);
 
         void Add(string key, Func<object[], object> strategy)
         {
