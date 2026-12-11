@@ -16,7 +16,9 @@ public sealed class ProjectileInitializerTests
         fire.Execute();
         var published = registry.Get(id);
         Assert.Equal(new ProjectileInitialState(state.Position, state.Velocity, state.Direction), published);
-        Assert.Throws<InvalidOperationException>(() => new FireCommand(state with { Position = new Point(8, 9) }).Execute());
+        var changedCopy = published with { Position = new Point(8, 9) };
+        Assert.NotEqual(changedCopy.Position, registry.Get(id).Position);
+        Assert.Contains(id.ToString(), Assert.Throws<InvalidOperationException>(() => new FireCommand(state with { Position = changedCopy.Position }).Execute()).Message);
         Assert.Same(published, registry.Get(id));
     }
 

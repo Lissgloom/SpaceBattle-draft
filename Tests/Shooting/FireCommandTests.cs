@@ -37,12 +37,13 @@ public class FireCommandTests
     {
         var projectile = new Mock<IWeaponized>();
         var shooter = new Mock<IShootable>();
-        shooter.SetupGet(s => s.Position).Throws<Exception>();
+        var error = new InvalidOperationException("Position unavailable");
+        shooter.SetupGet(s => s.Position).Throws(error);
         shooter.SetupGet(s => s.Projectile).Returns(projectile.Object);
 
         var command = new FireCommand(shooter.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
         projectile.Verify(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>()), Times.Never);
     }
 
@@ -52,12 +53,13 @@ public class FireCommandTests
         var projectile = new Mock<IWeaponized>();
         var shooter = new Mock<IShootable>();
         shooter.SetupGet(s => s.Position).Returns(new Point(1, 1));
-        shooter.SetupGet(s => s.Velocity).Throws<Exception>();
+        var error = new InvalidOperationException("Velocity unavailable");
+        shooter.SetupGet(s => s.Velocity).Throws(error);
         shooter.SetupGet(s => s.Projectile).Returns(projectile.Object);
 
         var command = new FireCommand(shooter.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
         projectile.Verify(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>()), Times.Never);
     }
 
@@ -68,12 +70,13 @@ public class FireCommandTests
         var shooter = new Mock<IShootable>();
         shooter.SetupGet(s => s.Position).Returns(new Point(1, 1));
         shooter.SetupGet(s => s.Velocity).Returns(new Vector(2, 2));
-        shooter.SetupGet(s => s.Direction).Throws<Exception>();
+        var error = new InvalidOperationException("Direction unavailable");
+        shooter.SetupGet(s => s.Direction).Throws(error);
         shooter.SetupGet(s => s.Projectile).Returns(projectile.Object);
 
         var command = new FireCommand(shooter.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
         projectile.Verify(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>()), Times.Never);
     }
 
@@ -84,27 +87,33 @@ public class FireCommandTests
         shooter.SetupGet(s => s.Position).Returns(new Point(1, 1));
         shooter.SetupGet(s => s.Velocity).Returns(new Vector(2, 2));
         shooter.SetupGet(s => s.Direction).Returns(new Angle(1));
-        shooter.SetupGet(s => s.Projectile).Throws<Exception>();
+        var error = new InvalidOperationException("Initializer unavailable");
+        shooter.SetupGet(s => s.Projectile).Throws(error);
 
         var command = new FireCommand(shooter.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
     }
 
     [Fact]
     public void Execute_ShouldThrow_WhenProjectilePropertyCannotBeSet()
     {
-        var projectile = new Mock<IWeaponized>();
-        projectile.Setup(p => p.Initialize(It.IsAny<Point>(), It.IsAny<Vector>(), It.IsAny<Angle>())).Throws<Exception>();
+        var projectile = new Mock<IWeaponized>(MockBehavior.Strict);
+        var position = new Point(1, 1);
+        var velocity = new Vector(2, 2);
+        var direction = new Angle(1);
+        var error = new InvalidOperationException("Initialization rejected");
+        projectile.Setup(p => p.Initialize(position, velocity, direction)).Throws(error);
 
         var shooter = new Mock<IShootable>();
-        shooter.SetupGet(s => s.Position).Returns(new Point(1, 1));
-        shooter.SetupGet(s => s.Velocity).Returns(new Vector(2, 2));
-        shooter.SetupGet(s => s.Direction).Returns(new Angle(1));
+        shooter.SetupGet(s => s.Position).Returns(position);
+        shooter.SetupGet(s => s.Velocity).Returns(velocity);
+        shooter.SetupGet(s => s.Direction).Returns(direction);
         shooter.SetupGet(s => s.Projectile).Returns(projectile.Object);
 
         var command = new FireCommand(shooter.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
+        projectile.Verify(p => p.Initialize(position, velocity, direction), Times.Once);
     }
 }

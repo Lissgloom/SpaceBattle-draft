@@ -10,6 +10,6 @@ public sealed class ProjectileRegistry
 
     internal void Publish(Guid id, ProjectileInitialState state)
     {
-        if (!_states.TryAdd(id, state)) throw new InvalidOperationException("Projectile ID is already published.");
+        if (!_states.TryAdd(id, state)) throw new InvalidOperationException($"Projectile ID '{id}' is already published.");
     }
 }
