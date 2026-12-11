@@ -1,9 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace SpaceBattle.Lib;
 
 public sealed record StorageCommandDescriptor(string Codec, JsonElement Payload)
 {
+    [JsonRequired]
     public Guid Id { get; init; } = Guid.NewGuid();
 }
 public sealed record StorageEncodedProperty(string Name, string Codec, JsonElement Payload);
@@ -15,8 +17,13 @@ public sealed record StorageSnapshot(string Profile, long Generation, StorageEnt
 
     internal static StorageSnapshot Read(byte[] bytes)
     {
+        ArgumentNullException.ThrowIfNull(bytes);
         StorageSnapshot model;
-        try { model = JsonSerializer.Deserialize<StorageSnapshot>(bytes) ?? throw new FormatException("Missing storage snapshot."); }
+        try
+        {
+            model = JsonSerializer.Deserialize<StorageSnapshot>(bytes, new JsonSerializerOptions { AllowDuplicateProperties = false })
+                ?? throw new FormatException("Missing storage snapshot.");
+        }
         catch (JsonException error) { throw new FormatException("Invalid storage snapshot JSON.", error); }
         if (model.SchemaVersion != CurrentSchemaVersion) throw new FormatException("Unsupported storage snapshot version.");
         if (string.IsNullOrWhiteSpace(model.Profile) || model.Generation < 0 || model.Entities is null || model.Pending is null)
@@ -25,7 +32,7 @@ public sealed record StorageSnapshot(string Profile, long Generation, StorageEnt
         foreach (var command in model.Pending)
         {
             if (command is null || command.Id == Guid.Empty || !commandIds.Add(command.Id) ||
-                string.IsNullOrWhiteSpace(command.Codec) || command.Payload.ValueKind == JsonValueKind.Undefined)
+                string.IsNullOrWhiteSpace(command.Codec) || command.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 throw new FormatException("Invalid or duplicate FIFO entry.");
         }
         var entityIds = new HashSet<string>(StringComparer.Ordinal);

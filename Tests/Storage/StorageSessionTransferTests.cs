@@ -19,8 +19,11 @@ public sealed class StorageSessionTransferTests : IocFixture
     [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[]},{\"Id\":\"a\",\"Properties\":[]}],\"Pending\":[]}")]
     [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[null]}")]
     [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Id\":\"00000000-0000-0000-0000-000000000000\"}]}")]
-    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{}]}")]
-    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Codec\":\"step\"}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Codec\":\"step\",\"Payload\":0}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Id\":\"11111111-1111-1111-1111-111111111111\"}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Id\":\"11111111-1111-1111-1111-111111111111\",\"Codec\":\"step\"}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Entities\":[],\"Pending\":[{\"Id\":\"11111111-1111-1111-1111-111111111111\",\"Codec\":\"step\",\"Payload\":null}]}")]
+    [InlineData("{\"Profile\":\"links\",\"Profile\":\"links\",\"Entities\":[],\"Pending\":[]}")]
     [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[null]}],\"Pending\":[]}")]
     [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[{}]}],\"Pending\":[]}")]
     [InlineData("{\"Profile\":\"links\",\"Entities\":[{\"Id\":\"a\",\"Properties\":[{\"Name\":\"p\"}]}],\"Pending\":[]}")]
@@ -43,6 +46,7 @@ public sealed class StorageSessionTransferTests : IocFixture
     public void InvalidFifoReferencesLeaveExistingDestinationUntouched(string mutation)
     {
         var parent = LinkParent();
+        parent.Freeze();
         var existing = EmptyLinkSession(parent);
         var previous = IoC.Resolve<Scope>("Scopes.Current");
         var item = existing.Entities.Retrieve("actor");
@@ -68,10 +72,18 @@ public sealed class StorageSessionTransferTests : IocFixture
         var originalScope = IoC.Resolve<Scope>("Scopes.Current");
         var source = EmptyLinkSession(parent);
         var queued = new StorageCommandDescriptor("step", JsonSerializer.SerializeToElement(0));
+        Assert.Throws<ArgumentException>(() => source.Enqueue(queued with { Id = Guid.Empty }));
+        Assert.Throws<ArgumentException>(() => source.Enqueue(queued with { Payload = default }));
+        Assert.Throws<ArgumentException>(() => source.Enqueue(queued with { Payload = JsonSerializer.SerializeToElement<object?>(null) }));
         source.Enqueue(queued);
         var actor = source.Entities.Retrieve("actor");
         new InSeparateScopeCommand(new ActionCommand(() =>
-            actor.SetProperty("active", IoC.Resolve<StorageCommandLink>("Storage.CommandLink", queued.Id))), source.Scope).Execute();
+        {
+            Assert.Throws<ArgumentException>(() => IoC.Resolve<StorageCommandLink>("Storage.CommandLink"));
+            Assert.Throws<ArgumentNullException>(() => IoC.Resolve<StorageCommandLink>("Storage.CommandLink", (object)null!));
+            Assert.Throws<ArgumentException>(() => IoC.Resolve<StorageCommandLink>("Storage.CommandLink", "not a GUID"));
+            actor.SetProperty("active", IoC.Resolve<StorageCommandLink>("Storage.CommandLink", queued.Id));
+        }), source.Scope).Execute();
 
         var restored = StorageGameSession.Restore(source.Save(), parent);
         Assert.NotSame(source.Scope, restored.Scope);

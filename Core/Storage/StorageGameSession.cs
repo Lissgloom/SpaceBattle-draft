@@ -39,7 +39,10 @@ public sealed class StorageGameSession
             var profile = IoC.Resolve<IStorageProfile>("Storage.Profiles." + model.Profile);
             profile.Configure();
             var session = new StorageGameSession(scope, model.Profile, profile, model.Generation, repository) { _restoring = true };
-            IoC.Resolve<ICommand>("IoC.Register", "Storage.CommandLink", args => session.ResolveLink((Guid)args[0])).Execute();
+            new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal)
+            {
+                ["Storage.CommandLink"] = session.ResolveLinkArgument
+            }).Execute();
             foreach (var descriptor in model.Pending) session.Stage(descriptor);
             foreach (var entity in model.Entities) repository.Save(entity.Id, new GameItem());
             foreach (var entity in model.Entities)
@@ -77,6 +80,9 @@ public sealed class StorageGameSession
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentException.ThrowIfNullOrWhiteSpace(descriptor.Codec);
+        if (descriptor.Id == Guid.Empty) throw new ArgumentException("The FIFO ID cannot be empty.", nameof(descriptor));
+        if (descriptor.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            throw new ArgumentException("The FIFO payload is required.", nameof(descriptor));
         var copy = descriptor with { Payload = descriptor.Payload.Clone() };
         var link = new StorageCommandLink(copy.Id);
         _links.Add(copy.Id, link);
@@ -84,6 +90,14 @@ public sealed class StorageGameSession
     }
 
     private void Stage(StorageCommandDescriptor descriptor) => _pending.Enqueue(Prepare(descriptor));
+
+    private object ResolveLinkArgument(object[] args)
+    {
+        if (args.Length != 1) throw new ArgumentException("Expected one FIFO ID.", nameof(args));
+        ArgumentNullException.ThrowIfNull(args[0]);
+        if (args[0] is not Guid id) throw new ArgumentException("Expected a GUID FIFO ID.", nameof(args));
+        return ResolveLink(id);
+    }
 
     private StorageCommandLink ResolveLink(Guid id)
     {

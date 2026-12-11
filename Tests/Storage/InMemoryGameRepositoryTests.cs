@@ -78,5 +78,6 @@ public class InMemoryGameRepositoryTests
         repository.Remove("item-1");
 
         Assert.Throws<KeyNotFoundException>(() => repository.Retrieve("item-1"));
+        Assert.Equal("item-1", Assert.Throws<KeyNotFoundException>(() => repository.Remove("item-1")).Message);
     }
 }

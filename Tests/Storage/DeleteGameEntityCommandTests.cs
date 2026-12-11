@@ -30,7 +30,8 @@ public class DeleteGameEntityCommandTests
     public void Execute_ShouldPropagateException_WhenRepositoryThrows()
     {
         var mockRepo = new Mock<IGameRepository>();
-        mockRepo.Setup(r => r.Remove(It.IsAny<string>())).Throws<Exception>();
+        var error = new KeyNotFoundException("item-1");
+        mockRepo.Setup(r => r.Remove("item-1")).Throws(error);
 
         var context = new Mock<IGameEntityDelete>();
         context.SetupGet(c => c.Repository).Returns(mockRepo.Object);
@@ -38,6 +39,6 @@ public class DeleteGameEntityCommandTests
 
         var command = new DeleteGameEntityCommand(context.Object);
 
-        Assert.Throws<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<KeyNotFoundException>(command.Execute));
     }
 }

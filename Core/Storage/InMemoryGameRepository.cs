@@ -54,7 +54,10 @@ public class InMemoryGameRepository : IGameRepository
     public void Remove(string entityId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
-        lock (_gate) _items.Remove(entityId);
+        lock (_gate)
+        {
+            if (!_items.Remove(entityId)) throw new KeyNotFoundException(entityId);
+        }
     }
 
     public IGameItem Retrieve(string entityId)

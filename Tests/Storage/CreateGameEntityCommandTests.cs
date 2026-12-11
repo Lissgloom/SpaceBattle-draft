@@ -52,7 +52,8 @@ public class CreateGameEntityCommandTests
     public void Execute_ShouldPropagateException_WhenRepositoryThrows()
     {
         var mockRepo = new Mock<IGameRepository>();
-        mockRepo.Setup(r => r.SaveAndPublish(It.IsAny<string>(), It.IsAny<IGameItem>(), It.IsAny<Action>())).Throws<Exception>();
+        var error = new InvalidOperationException("Repository refused publication.");
+        mockRepo.Setup(r => r.SaveAndPublish(It.IsAny<string>(), It.IsAny<IGameItem>(), It.IsAny<Action>())).Throws(error);
 
         var context = new Mock<IGameEntityCreate>();
         context.SetupGet(c => c.Repository).Returns(mockRepo.Object);
@@ -61,7 +62,7 @@ public class CreateGameEntityCommandTests
 
         var command = new CreateGameEntityCommand(context.Object);
 
-        Assert.Throws<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
     }
 
     [Theory]
