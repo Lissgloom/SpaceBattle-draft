@@ -96,7 +96,7 @@ namespace SpaceBattle.Tests.Negotiation
             var schema = new RuleSetBuilder().Build(1);
 
             var manager = IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", schema);
-            var confirmCmd = IoC.Resolve<ICommand>("Rules.Versioning.Confirm", schema);
+            var confirmCmd = IoC.Resolve<ICommand>("Rules.Versioning.Confirm");
             Assert.NotNull(confirmCmd);
 
             Assert.False(manager.Current.IsConfirmed);

@@ -20,6 +20,8 @@ namespace SpaceBattle.Tests.Negotiation
 
                 var command = IoC.Resolve<ICommand>("Rules.Commands.ParseRules", new RuleParseTask("", new RuleTextParser(new RuleCatalog(1, []))));
                 Assert.NotNull(command);
+                foreach (var args in new object[][] { [], [null!], [new object()], [new object(), new object()] })
+                    Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Rules.Commands.ParseRules", args));
                 var validationTask = new RuleValidationTask(new RuleSetBuilder().Build(1), new CompositeRuleValidator([]));
                 var validate = IoC.Resolve<ICommand>("Rules.Commands.ValidateRules", validationTask);
                 Assert.IsType<ValidateRulesCommand>(validate);

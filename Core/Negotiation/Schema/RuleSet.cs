@@ -19,7 +19,10 @@ public sealed class RuleSet
         SchemaVersion = schemaVersion;
         var sorted = new SortedDictionary<string, RuleValue>(StringComparer.Ordinal);
         foreach (var kv in values)
-            sorted[kv.Key] = kv.Value;
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(kv.Key);
+            sorted.Add(kv.Key, kv.Value);
+        }
         Values = new ReadOnlyDictionary<string, RuleValue>(sorted);
     }
 

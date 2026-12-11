@@ -20,6 +20,11 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
             throw new InvalidOperationException("Starting a game requires the current confirmed rules version.");
         return current;
     }
+    public void WithConfirmed(int expectedVersion, Action<RuleVersion> activate)
+    {
+        ArgumentNullException.ThrowIfNull(activate);
+        lock (_gate) activate(RequireConfirmed(expectedVersion));
+    }
     private void Validate(RuleSet schema)
     {
         ArgumentNullException.ThrowIfNull(schema);

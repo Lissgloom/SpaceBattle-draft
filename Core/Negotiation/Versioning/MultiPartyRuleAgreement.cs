@@ -33,6 +33,11 @@ public sealed class MultiPartyRuleAgreement : IRuleAgreementSession
 
     public RuleVersion RequireConfirmed(int expectedVersion) => _manager.RequireConfirmed(expectedVersion);
 
+    public void WithConfirmed(int expectedVersion, Action<RuleVersion> activate)
+    {
+        lock (_gate) _manager.WithConfirmed(expectedVersion, activate);
+    }
+
     public void UpdateSchema(RuleSet schema)
     {
         lock (_gate)
@@ -44,6 +49,7 @@ public sealed class MultiPartyRuleAgreement : IRuleAgreementSession
 
     public bool ConfirmByParticipant(string participantId, int expectedVersion)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
         lock (_gate)
         {
             if (!_required.Contains(participantId)) throw new ArgumentException("Unknown participant.", nameof(participantId));

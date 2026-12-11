@@ -75,17 +75,17 @@
 . Валидаторы проверяют версию схемы, известность, обязательность, детали диапазона и ограничения оружия.
 . Менеджер принимает проверенную схему, повышает версию и сбрасывает подтверждение; команда подтверждает захваченную версию, стартовый допуск требует текущую подтверждённую версию.
 
-Регистрировать schema → validation → versioning: `Rules.Catalog`, `Rules.Parser`, `Rules.Parse`, `Rules.Validator`, `Rules.Validate`, `Rules.ParseAndValidate`, `Rules.Versioning.Manager`, `Rules.Versioning.Confirm`, `Rules.Versioning.StartAdmission`. Первый Resolve менеджера принимает `RuleSet`; хост инициализирует его отдельно для каждой игры. `Rules.Versioning.Apply` принимает допуск `IRuleStartAdmission` и номер версии, захватывает текущий Scope и публикует пару `Rules.Active.Set` и `Rules.Active.Adapter` одним пакетом. Адаптер предоставляет только чтение.
+Регистрировать schema → validation → versioning: `Rules.Catalog`, `Rules.Parser`, `Rules.Parse`, `Rules.Validator`, `Rules.Validate`, `Rules.ParseAndValidate`, `Rules.Versioning.Manager`, `Rules.Versioning.Confirm`, `Rules.Versioning.StartAdmission`, `Rules.Versioning.Apply`. Каждый модуль публикует один пакет и отклоняет локальные коллизии целиком. `CommandRegistrar` аналогично публикует `Rules.Commands.ParseRules`, `Rules.Commands.ValidateRules`, `Rules.Commands.ConfirmRules`, `Rules.Commands.ApplyConfirmedRules`. `Rules.Parse` и `Rules.ParseAndValidate` требуют строку, `Rules.Validate` и `Rules.Versioning.Manager` — `RuleSet` даже при повторном разрешении. Хост регистрирует менеджер отдельно для каждой игры. `Rules.Versioning.Apply` принимает `IRuleStartAdmission` и положительный номер версии, захватывает текущий Scope и единожды публикует `Rules.Active.Set` и read-only `Rules.Active.Adapter`. Повторная публикация в тот же Scope отклоняется без изменений.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон: **174 теста**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 697/697 · 403/403. Roslyn: 0 комментариев в 99 файлах.
+Локальный Release-прогон: **196 тестов**, без падений и пропусков; `-warnaserror` 0/0. Штатный CI-скрипт для `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 766/766 · 443/443. Roslyn: 0 комментариев в 100 файлах, токены и директивы сохранены.
 
 Проверены числовые границы, обязательность, отказы схемы, stale confirmation, раздельные менеджеры Scope, пользовательский кодек, неизменяемость и канонизация `SpaceBattle.Rules/1` с длинами в UTF-16 и порядком Ordinal.
 
 ## 5. «Отче наш», границы и шпаргалка
 
-**Чек-лист:** парсинг, валидация, голосование и read-only адаптер разделены. Менеджер сериализует чтение, обновление и подтверждение. `MultiPartyRuleAgreement` владеет своим менеджером и подтверждает ревизию только по голосам всех обязательных участников; смена схемы сбрасывает голоса. Хост удостоверяет ID голосующего и запускает активацию на игровом акторе: команда публикует именно снимок, возвращённый допуском. Durable-история не ведётся.
+**Чек-лист:** парсинг, валидация, голосование и read-only адаптер разделены. `MultiPartyRuleAgreement` подтверждает ревизию только по голосам всех обязательных участников; смена схемы сбрасывает голоса, а последний голос за устаревшую ревизию отклоняется. Допуск удерживает версию на время синхронной публикации, поэтому обновление не может вклиниться между проверкой и записью. Публикация не должна вызывать обратно согласование или блокировать другие потоки. Хост удостоверяет ID голосующего. Durable-история не ведётся.
 
 - **Зачем ожидаемая версия?** Запоздавшая команда не подтверждает более свежий набор правил.
 - **Как добавить пользовательский тип?** Доверенный детерминированный `IRuleValueCodec` в `RuleDefinition` с `RuleKind.Custom`.

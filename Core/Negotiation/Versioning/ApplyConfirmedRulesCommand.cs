@@ -14,11 +14,8 @@ public sealed class ApplyConfirmedRulesCommand(IRuleActivationContext context) :
 {
     private readonly IRuleActivationContext _context = context ?? throw new ArgumentNullException(nameof(context));
 
-    public void Execute()
-    {
-        var rules = _context.Admission.RequireConfirmed(_context.ExpectedVersion).Schema;
-        _context.Publish(rules, new RuleSetAdapter(rules));
-    }
+    public void Execute() => _context.Admission.WithConfirmed(_context.ExpectedVersion,
+        version => _context.Publish(version.Schema, new RuleSetAdapter(version.Schema)));
 }
 
 internal sealed class ScopedRuleActivation(IRuleStartAdmission admission, int version, Scope scope) : IRuleActivationContext
@@ -30,5 +27,5 @@ internal sealed class ScopedRuleActivation(IRuleStartAdmission admission, int ve
     {
         ["Rules.Active.Set"] = _ => rules,
         ["Rules.Active.Adapter"] = _ => adapter
-    }, rejectExisting: false);
+    }, rejectExisting: true);
 }

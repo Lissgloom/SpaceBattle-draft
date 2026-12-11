@@ -13,5 +13,10 @@ public class RulesNegotiationArchitectureTests
         ArchitectureContractAssert.GameCommand<ParseRulesCommand>();
         ArchitectureContractAssert.GameCommand<ValidateRulesCommand>();
         ArchitectureContractAssert.GameCommand<ConfirmRulesCommand>();
+        ArchitectureContractAssert.GameCommand<ApplyConfirmedRulesCommand>();
     }
+
+    [Fact]
+    public void ProductionAssemblyHasNoGlobalMutableState() =>
+        ArchitectureContractAssert.NoGlobalMutableState(typeof(ParseRulesCommand).Assembly);
 }

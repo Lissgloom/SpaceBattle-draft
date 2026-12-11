@@ -7,23 +7,22 @@ public sealed class RuleVersioningModule : IRulesModule
     public void Register()
     {
         RuleVersionManager? manager = null;
-        IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.Manager", args =>
+        var gate = new object();
+        RuleVersionManager RequireManager()
         {
-            if (manager is not null) return manager;
-            if (args.Length != 1 || args[0] is not RuleSet schema)
-                throw new ArgumentException("Initial schema is required.");
-            return manager = new RuleVersionManager(schema, IoC.Resolve<IRuleValidator>("Rules.Validator"));
-        }).Execute();
-        IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.StartAdmission", _ =>
-            manager ?? throw new InvalidOperationException("Initialize Rules.Versioning.Manager first.")).Execute();
-        IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.Confirm", args =>
+            lock (gate) return manager ?? throw new InvalidOperationException("Initialize Rules.Versioning.Manager first.");
+        }
+        new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
         {
-            if (manager is null)
-                throw new InvalidOperationException("Initialize Rules.Versioning.Manager first.");
-            return new ConfirmRulesCommand(new RuleConfirmationContext(manager));
-        }).Execute();
-        IoC.Resolve<ICommand>("IoC.Register", "Rules.Versioning.Apply", args =>
-            new ApplyConfirmedRulesCommand(new ScopedRuleActivation((IRuleStartAdmission)args[0], (int)args[1],
-                IoC.Resolve<Scope>("Scopes.Current")))).Execute();
+            ["Rules.Versioning.Manager"] = RuleModuleFactory.One((RuleSet schema) =>
+            {
+                lock (gate) return manager ??= new RuleVersionManager(schema, IoC.Resolve<IRuleValidator>("Rules.Validator"));
+            }),
+            ["Rules.Versioning.StartAdmission"] = RuleModuleFactory.NoArguments(RequireManager),
+            ["Rules.Versioning.Confirm"] = RuleModuleFactory.NoArguments(() => new ConfirmRulesCommand(new RuleConfirmationContext(RequireManager()))),
+            ["Rules.Versioning.Apply"] = args => args is [IRuleStartAdmission admission, int version] && version > 0
+                ? new ApplyConfirmedRulesCommand(new ScopedRuleActivation(admission, version, IoC.Resolve<Scope>("Scopes.Current")))
+                : throw new ArgumentException("Expected admission and a positive version.", nameof(args))
+        }, rejectExisting: true).Execute();
     }
 }

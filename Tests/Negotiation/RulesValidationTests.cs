@@ -187,14 +187,11 @@ public class RulesValidationTests
     }
 
     [Fact]
-    public void Validate_NullRuleSet_ReturnsFailure_NotException()
+    public void Validate_NullRuleSetIsRejectedAtFactoryBoundary()
     {
         using var _ = Arrange();
 
-        var result = Validate(null);
-
-        Assert.False(result.IsValid);
-        Assert.Contains("null", result.Errors.Single());
+        Assert.Throws<ArgumentException>(() => Validate(null));
     }
 
     [Fact]
@@ -242,7 +239,6 @@ public class RulesValidationTests
         using var _ = Arrange();
 
         var checkedRules = Check("ProjectileSpeed = 999\nProjectileDamage = 10\nHasWeapon = true");
-
         Assert.False(checkedRules.IsAcceptable);
         Assert.NotNull(checkedRules.RuleSet);
         Assert.Contains(checkedRules.Validation.Errors, e => e.Contains("ProjectileSpeed"));
@@ -262,14 +258,11 @@ public class RulesValidationTests
     }
 
     [Fact]
-    public void ParseAndValidate_NullText_IsNotAcceptable()
+    public void ParseAndValidate_NullTextIsRejectedAtFactoryBoundary()
     {
         using var _ = Arrange();
 
-        var checkedRules = Check(null);
-
-        Assert.False(checkedRules.IsAcceptable);
-        Assert.Null(checkedRules.RuleSet);
+        Assert.Throws<ArgumentException>(() => Check(null));
     }
 
     private sealed class RejectAllValidator : IRuleValidator

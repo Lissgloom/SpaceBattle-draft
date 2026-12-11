@@ -8,6 +8,41 @@ namespace SpaceBattle.Tests.Negotiation;
 
 public sealed class RuleAgreementTests : IocFixture
 {
+    [Fact]
+    public async Task UpdateWinsAgainstLastVoteForPreviousRevision()
+    {
+        var original = new RuleSetBuilder().Build(1);
+        var revised = new RuleSetBuilder().Build(1);
+        using var validating = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var voting = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(5);
+        var validator = new Moq.Mock<IRuleValidator>();
+        validator.Setup(x => x.Validate(original)).Returns(ValidationResult.Valid);
+        validator.Setup(x => x.Validate(revised)).Returns(() =>
+        {
+            validating.Set();
+            Assert.True(release.Wait(timeout));
+            return ValidationResult.Valid;
+        });
+        var agreement = new MultiPartyRuleAgreement(original, validator.Object, ["a", "b"]);
+        Assert.False(agreement.ConfirmByParticipant("a", 1));
+        var update = Task.Run(() => agreement.UpdateSchema(revised));
+        var lastVote = Task.Run(() =>
+        {
+            Assert.True(validating.Wait(timeout));
+            voting.Set();
+            return Assert.Throws<InvalidOperationException>(() => agreement.ConfirmByParticipant("b", 1));
+        });
+        try { Assert.True(voting.Wait(timeout)); }
+        finally { release.Set(); }
+        await Task.WhenAll(update, lastVote).WaitAsync(timeout);
+        Assert.Equal("Stale rules confirmation.", (await lastVote).Message);
+        Assert.False(agreement.Current.IsConfirmed);
+        Assert.False(agreement.ConfirmByParticipant("b", 2));
+        Assert.True(agreement.ConfirmByParticipant("a", 2));
+    }
+
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
@@ -20,6 +55,8 @@ public sealed class RuleAgreementTests : IocFixture
         Assert.False(agreement.ConfirmByParticipant(ids[0], 1));
         agreement.UpdateSchema(schema);
         Assert.Throws<ArgumentException>(() => agreement.ConfirmByParticipant("unknown", 2));
+        Assert.Throws<ArgumentNullException>(() => agreement.ConfirmByParticipant(null!, 2));
+        Assert.Throws<ArgumentException>(() => agreement.ConfirmByParticipant(" ", 2));
         Assert.Throws<InvalidOperationException>(() => agreement.ConfirmByParticipant(ids[0], 1));
         Parallel.ForEach(ids.Skip(1), id => Assert.False(agreement.ConfirmByParticipant(id, 2)));
         Assert.True(agreement.ConfirmByParticipant(ids[0], 2));
@@ -83,6 +120,11 @@ public sealed class RuleAgreementTests : IocFixture
                 var view = IoC.Resolve<IReadOnlyGameItem>("Rules.Active.Adapter");
                 Assert.Equal(schema.SchemaVersion, view.GetProperty("SchemaVersion"));
                 Assert.IsNotAssignableFrom<IGameItem>(view);
+                Assert.Throws<InvalidOperationException>(apply.Execute);
+                Assert.Same(view, IoC.Resolve<IReadOnlyGameItem>("Rules.Active.Adapter"));
+                agreement.UpdateSchema(schema);
+                Assert.Throws<InvalidOperationException>(apply.Execute);
+                Assert.Same(view, IoC.Resolve<IReadOnlyGameItem>("Rules.Active.Adapter"));
             }), scope).Execute();
         }
     }

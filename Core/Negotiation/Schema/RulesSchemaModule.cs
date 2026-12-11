@@ -20,17 +20,16 @@ public sealed class RulesSchemaModule : IRulesModule
     {
         var catalog = new RuleCatalog(CurrentSchemaVersion, _sources);
 
-        IoC.Resolve<ICommand>("IoC.Register", "Rules.Catalog", _ => catalog).Execute();
-
-        IoC.Resolve<ICommand>("IoC.Register", "Rules.Parser", _ =>
-            new RuleTextParser(IoC.Resolve<IRuleCatalog>("Rules.Catalog"))).Execute();
-
-        IoC.Resolve<ICommand>("IoC.Register", "Rules.Parse", args =>
+        new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
         {
-            var text = args.Length > 0 ? args[0] as string : null;
-            var task = new RuleParseTask(text, IoC.Resolve<IRuleTextParser>("Rules.Parser"));
-            new ParseRulesCommand(task).Execute();
-            return task.Result!;
-        }).Execute();
+            ["Rules.Catalog"] = RuleModuleFactory.NoArguments(() => catalog),
+            ["Rules.Parser"] = RuleModuleFactory.NoArguments(() => new RuleTextParser(IoC.Resolve<IRuleCatalog>("Rules.Catalog"))),
+            ["Rules.Parse"] = RuleModuleFactory.One((string text) =>
+            {
+                var task = new RuleParseTask(text, IoC.Resolve<IRuleTextParser>("Rules.Parser"));
+                new ParseRulesCommand(task).Execute();
+                return task.Result!;
+            })
+        }, rejectExisting: true).Execute();
     }
 }

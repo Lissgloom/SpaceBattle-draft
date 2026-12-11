@@ -55,11 +55,12 @@ public class RulesSchemaTests
     }
 
     [Fact]
-    public void Parse_NullText_ReturnsFailure_NotException()
+    public void ParserReportsNullButModuleRejectsItBeforeResolvingParser()
     {
         using var _ = Arrange();
 
-        var result = Parse(null);
+        Assert.Throws<ArgumentException>(() => Parse(null));
+        var result = IoC.Resolve<IRuleTextParser>("Rules.Parser").Parse(null);
 
         Assert.False(result.IsSuccess);
         Assert.Null(result.RuleSet);
@@ -118,6 +119,7 @@ public class RulesSchemaTests
     [InlineData("ProjectileSpeed = NaN")]
     [InlineData("ProjectileSpeed = Infinity")]
     [InlineData("ProjectileSpeed = -Infinity")]
+    [InlineData("ProjectileSpeed = 1e9999")]
     [InlineData("ProjectileSpeed =")]
     [InlineData("HasWeapon = yes")]
     [InlineData("HasWeapon = 1")]
@@ -271,6 +273,13 @@ public class RulesSchemaTests
 
 public class EdgeCaseCoverageTests
 {
+    [Fact]
+    public void RuleSetRejectsDuplicateAndBlankKeys()
+    {
+        KeyValuePair<string, RuleValue> rule = new("One", RuleValue.OfInteger(1));
+        Assert.Throws<ArgumentException>(() => new RuleSet(1, [rule, rule]));
+        Assert.Throws<ArgumentException>(() => new RuleSet(1, [new(" ", rule.Value)]));
+    }
     [Fact]
     public void RuleSet_NullValues_ThrowsArgumentNullException()
     {
