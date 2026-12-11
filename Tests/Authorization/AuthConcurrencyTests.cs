@@ -6,6 +6,32 @@ namespace SpaceBattle.Tests;
 public sealed class AuthConcurrencyTests
 {
     [Fact]
+    public async Task LiveDecoratorDoesNotHoldRepositoryLockWhileInnerCommandRuns()
+    {
+        var acl = new AuthTreeRepository();
+        acl.AddPermission("user", "object", "Move");
+        var failure = new InvalidOperationException("Inner command failed.");
+        using var entered = new ManualResetEventSlim();
+        using var changed = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(5);
+        var command = new AuthorizedCommandDecorator(new ActionCommand(() =>
+        {
+            entered.Set();
+            Assert.True(changed.Wait(timeout));
+            throw failure;
+        }), new AuthTestContext(acl, "user", "object", "Move"));
+        var execution = Task.Run(() => Assert.Throws<InvalidOperationException>(command.Execute));
+        var revoke = Task.Run(() =>
+        {
+            Assert.True(entered.Wait(timeout));
+            acl.RemovePermission("user", "object", "Move");
+            changed.Set();
+        });
+        await Task.WhenAll(execution, revoke).WaitAsync(timeout + timeout);
+        Assert.Same(failure, await execution);
+        Assert.Throws<UnauthorizedAccessException>(command.Execute);
+    }
+    [Fact]
     public async Task RevocationDoesNotBlockRunningTickButDeniesNextSnapshot()
     {
         var acl = new AuthTreeRepository();

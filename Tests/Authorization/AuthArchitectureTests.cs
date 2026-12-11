@@ -3,6 +3,10 @@ using Xunit;
 namespace SpaceBattle.Tests;
 public class AuthArchitectureTests
 {
+    [Fact]
+    public void ProductionAssemblyHasNoGlobalMutableState() =>
+        ArchitectureContractAssert.NoGlobalMutableState(typeof(ICommand).Assembly);
+
     [Fact] public void CommandsHaveNarrowConstructors()
     {
         ArchitectureContractAssert.GameCommand<CheckPermissionCommand>();

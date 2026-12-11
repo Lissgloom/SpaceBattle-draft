@@ -6,16 +6,18 @@ public sealed class RegisterAuthDependenciesCommand : ICommand
     { ArgumentNullException.ThrowIfNull(repository); _repository = repository; }
     public void Execute()
     {
-        IoC.Resolve<ICommand>("IoC.Register", "Authorization.Repository", _ => _repository).Execute();
-        Register<IPermissionCheckContext>("Authorization.Check", "Adapters.IPermissionCheckContext", ctx => new CheckPermissionCommand(ctx));
-        Register<IPermissionAddContext>("Authorization.Add", "Adapters.IPermissionAddContext", ctx => new AddPermissionCommand(ctx));
-        Register<IPermissionRemoveContext>("Authorization.Remove", "Adapters.IPermissionRemoveContext", ctx => new RemovePermissionCommand(ctx));
-    }
-    private static void Register<T>(string key, string adapterKey, Func<T, ICommand> factory)
-    {
-        IoC.Resolve<ICommand>("IoC.Register", key, args => {
-            if (args.Length == 0 || args[0] is null) throw new ArgumentException("Expected target.");
-            return factory(IoC.Resolve<T>(adapterKey, args));
+        new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal)
+        {
+            ["Authorization.Repository"] = args => args.Length == 0 ? _repository
+                : throw new ArgumentException("Expected no arguments.", nameof(args)),
+            ["Authorization.Check"] = Factory<IPermissionCheckContext>("Adapters.IPermissionCheckContext", ctx => new CheckPermissionCommand(ctx)),
+            ["Authorization.Add"] = Factory<IPermissionAddContext>("Adapters.IPermissionAddContext", ctx => new AddPermissionCommand(ctx)),
+            ["Authorization.Remove"] = Factory<IPermissionRemoveContext>("Adapters.IPermissionRemoveContext", ctx => new RemovePermissionCommand(ctx))
         }).Execute();
     }
+    private static Func<object[], object> Factory<T>(string adapterKey, Func<T, ICommand> factory) => args =>
+        args is [string subject, string target, string action]
+            && !string.IsNullOrWhiteSpace(subject) && !string.IsNullOrWhiteSpace(target) && !string.IsNullOrWhiteSpace(action)
+            ? factory(IoC.Resolve<T>(adapterKey, args))
+            : throw new ArgumentException("Expected three nonblank strings: subject, target and action.", nameof(args));
 }

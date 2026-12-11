@@ -43,6 +43,26 @@ public class RegisterAuthDependenciesCommandTests : IocFixture
         new RegisterAuthDependenciesCommand(repoMock.Object).Execute();
 
         Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check"));
-        Assert.ThrowsAny<Exception>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Authorization.Check", "1"));
+        Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Authorization.Check", "1")).ParamName);
+        var missing = Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<ICommand>("Authorization.Check", "1", "10", "Move"));
+        Assert.Contains("Adapters.IPermissionCheckContext", missing.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InvalidArgumentsNeverResolveAdaptersAndFrozenScopePublishesNothing()
+    {
+        var registration = new RegisterAuthDependenciesCommand(new AuthTreeRepository());
+        registration.Execute();
+        foreach (var key in new[] { "Authorization.Check", "Authorization.Add", "Authorization.Remove" })
+            foreach (var args in new object[][] { [null!, "10", "Move"], [" ", "10", "Move"], ["1", " ", "Move"], ["1", "10", " "], ["1", "10", "Move", 4] })
+                Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>(key, args)).ParamName);
+        Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<IAuthRepository>("Authorization.Repository", 1)).ParamName);
+        var frozen = IoC.Resolve<Scope>("Scopes.New");
+        frozen.Freeze();
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            Assert.Throws<InvalidOperationException>(registration.Execute);
+            Assert.False(frozen.ContainsLocalKey("Authorization.Repository"));
+        }), frozen).Execute();
     }
 }

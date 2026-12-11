@@ -9,6 +9,7 @@
 **Core**
 
 - `Core/Authorization/AddPermissionCommand.cs`
+- `Core/Authorization/AuthPolicySnapshot.cs`
 - `Core/Authorization/AuthTreeRepository.cs`
 - `Core/Authorization/AuthorizedCommandDecorator.cs`
 - `Core/Authorization/CheckPermissionCommand.cs`
@@ -39,11 +40,11 @@
 . `AuthorizedCommandDecorator` выполняет `CheckPermissionCommand`; при отказе выбрасывается `UnauthorizedAccessException`, внутренняя команда не вызывается.
 . При разрешении делегирует один вызов; управление разрешениями — отдельные команды и репозиторий.
 
-`Authorization.Repository`, `Authorization.Check`, `Authorization.Add`, `Authorization.Remove`; зависимости `Adapters.IPermissionCheckContext`, `Adapters.IPermissionAddContext`, `Adapters.IPermissionRemoveContext`. Декоратор собирается хостом, не отдельным ключом. Свой экземпляр ACL нужно зарегистрировать в каждом игровом Scope.
+`Authorization.Repository`, `Authorization.Check`, `Authorization.Add`, `Authorization.Remove` публикуются одним пакетом. Репозиторий разрешается без аргументов, команды требуют три непустые строки (субъект, цель, действие) до обращения к `Adapters.IPermissionCheckContext`, `Adapters.IPermissionAddContext` или `Adapters.IPermissionRemoveContext`. Декоратор собирается хостом, не отдельным ключом. Свой экземпляр ACL нужно зарегистрировать в каждом игровом Scope.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон: **100 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 380/380 · 164/164. Roslyn: 0 комментариев в 64 файлах.
+Локальный Release-прогон: **117 тестов**, без падений и пропусков; `-warnaserror` 0/0. Штатный CI-скрипт для `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 445/445 · 206/206. Roslyn: 0 комментариев в 65 файлах, токены и директивы сохранены.
 
 `AuthTreeRepository.CreateSnapshot()` копирует права и `PolicyVersion` под одной блокировкой. `AuthPolicySnapshot` реализует `IPermissionCheckRepository`: хост передаёт его в контекст существующего декоратора на тик. Версия увеличивается только при изменении прав. Конкурентный отзыв не ждёт завершения команды; старый снимок стабилен, новый отклоняет отозванное право.
 
