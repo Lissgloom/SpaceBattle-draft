@@ -8,6 +8,74 @@ namespace SpaceBattle.Tests;
 public class RegisterIoCDependencyAutoAdapterCommandTests : IocFixture
 {
     [Theory]
+    [InlineData(AutoAdapterConflictPolicy.FailOnConflict)]
+    [InlineData(AutoAdapterConflictPolicy.SkipExisting)]
+    [InlineData(AutoAdapterConflictPolicy.Overwrite)]
+    public void FrozenScopeRejectsAllPoliciesWithoutPartialWrites(AutoAdapterConflictPolicy policy)
+    {
+        var scope = IoC.Resolve<Scope>("Scopes.Current");
+        var manual = new EmptyCommand();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.AdapterTestMove", _ => manual).Execute();
+        scope.Freeze();
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([], policy);
+        Assert.Equal("The scope is frozen.", Assert.Throws<InvalidOperationException>(() => registrar.Register([
+            new(typeof(AdapterTestMoveCommand), typeof(IMoving))])).Message);
+        Assert.False(scope.ContainsLocalKey("Adapters.IMoving"));
+        Assert.Same(manual, IoC.Resolve<ICommand>("Commands.AdapterTestMove"));
+        if (policy == AutoAdapterConflictPolicy.SkipExisting)
+            Assert.Throws<InvalidOperationException>(registrar.Execute);
+    }
+
+    [Fact]
+    public void FactoriesRejectBadTargetsBeforeCallingManualAdapter()
+    {
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([], AutoAdapterConflictPolicy.SkipExisting);
+        Assert.Throws<ArgumentNullException>(() => registrar.Register(null!));
+        Assert.Throws<ArgumentNullException>(() => registrar.Register([null!]));
+        var descriptor = new CommandRegistrationDescriptor(typeof(AdapterTestMoveCommand), typeof(IMoving));
+        var scoped = IoC.Resolve<Scope>("Scopes.Current");
+        IoC.Resolve<ICommand>("IoC.Register", descriptor.QualifiedAdapterDependencyName,
+            _ => throw new InvalidOperationException("Adapter must not run.")).Execute();
+        registrar.Register([descriptor]);
+        Assert.True(scoped.ContainsLocalKey(descriptor.CommandDependencyName));
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>(descriptor.CommandDependencyName));
+        Assert.Throws<ArgumentNullException>(() => IoC.Resolve<ICommand>(descriptor.CommandDependencyName, (object)null!));
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>(descriptor.CommandDependencyName, 42));
+        Assert.Throws<ArgumentNullException>(() => CommandRegistrationDescriptor.RequireItem(null!));
+    }
+
+    [Fact]
+    public async Task ConcurrentSkipExistingDoesNotLoseManualOrGeneratedRegistrations()
+    {
+        var scope = IoC.Resolve<Scope>("Scopes.Current");
+        var manual = new EmptyCommand();
+        var descriptor = new CommandRegistrationDescriptor(typeof(AdapterTestMoveCommand), typeof(IMoving));
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([], AutoAdapterConflictPolicy.SkipExisting);
+        using var barrier = new Barrier(2);
+        var producer = Task.Run(() => new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+            IoC.Resolve<ICommand>("IoC.Register", descriptor.CommandDependencyName, _ => manual).Execute();
+        }), scope).Execute());
+        Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+        registrar.Register([descriptor]);
+        await producer.WaitAsync(TimeSpan.FromSeconds(5));
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            Assert.Same(manual, IoC.Resolve<ICommand>(descriptor.CommandDependencyName));
+            Assert.IsType<AdapterTestMoveCommand>(IoC.Resolve<ICommand>(descriptor.QualifiedCommandDependencyName, new GameItem()));
+        }), scope).Execute();
+        Assert.True(scope.ContainsLocalKey(descriptor.QualifiedAdapterDependencyName));
+        Assert.True(scope.ContainsLocalKey(descriptor.AdapterDependencyName));
+    }
+
+    [Fact]
+    public void AdapterCommandsFollowSharedArchitectureContract()
+    {
+        ArchitectureContractAssert.NoGlobalMutableState(typeof(ICommand).Assembly);
+        ArchitectureContractAssert.GameCommand<AdapterTestMoveCommand>();
+    }
+    [Theory]
     [InlineData(AutoAdapterConflictPolicy.SkipExisting)]
     [InlineData(AutoAdapterConflictPolicy.Overwrite)]
     public void ExplicitPolicyKeepsOrReplacesManualRegistrationWithoutInvokingIt(AutoAdapterConflictPolicy policy)

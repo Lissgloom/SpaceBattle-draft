@@ -32,10 +32,12 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
 
     public void Register(IEnumerable<CommandRegistrationDescriptor> descriptors)
     {
+        ArgumentNullException.ThrowIfNull(descriptors);
         var plan = new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal);
         var interfaces = new HashSet<Type>();
         foreach (var descriptor in descriptors)
         {
+            ArgumentNullException.ThrowIfNull(descriptor);
             if (!AdapterInterfaceContract.IsSupported(descriptor.InterfaceType))
                 throw new NotSupportedException($"Interface '{descriptor.InterfaceType.FullName}' must expose only supported properties.");
             if (interfaces.Add(descriptor.InterfaceType))
@@ -50,7 +52,7 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
             Add(descriptor.CommandDependencyName, command);
         }
 
-        AutoAdapterScopePublication.Publish(IoC.Resolve<Scope>("Scopes.Current"), plan, _conflictPolicy);
+        AutoAdapterScopePublication.Publish(plan, _conflictPolicy);
 
         void Add(string key, Func<object[], object> strategy)
         {

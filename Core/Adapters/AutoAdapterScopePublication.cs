@@ -1,32 +1,34 @@
-using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
-
 namespace SpaceBattle.Lib;
 
 public enum AutoAdapterConflictPolicy { FailOnConflict, SkipExisting, Overwrite }
 
 internal static class AutoAdapterScopePublication
 {
-    internal static void Publish(Scope scope, Dictionary<string, Func<object[], object>> plan, AutoAdapterConflictPolicy policy)
+    internal static void Publish(Dictionary<string, Func<object[], object>> plan, AutoAdapterConflictPolicy policy)
     {
         if (policy != AutoAdapterConflictPolicy.SkipExisting)
         {
-            scope.RegisterBatch(plan, rejectExisting: policy == AutoAdapterConflictPolicy.FailOnConflict);
+            new DependencyRegistrationCommand(plan, rejectExisting: policy == AutoAdapterConflictPolicy.FailOnConflict).Execute();
             return;
         }
 
-        lock (RegistrationGate(scope))
+        var scope = IoC.Resolve<Scope>("Scopes.Current");
+        while (true)
         {
-            var existing = Dependencies(scope);
-            foreach (var key in plan.Keys.ToArray())
-                if (existing.ContainsKey(key)) plan.Remove(key);
-            scope.RegisterBatch(plan, rejectExisting: true);
+            try
+            {
+                new DependencyRegistrationCommand(plan, rejectExisting: true).Execute();
+                return;
+            }
+            catch (InvalidOperationException) when (RemoveExisting(plan, scope)) { }
         }
     }
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_registrationGate")]
-    private static extern ref object RegistrationGate(Scope scope);
-
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_dependencies")]
-    private static extern ref ImmutableDictionary<string, Func<object[], object>> Dependencies(Scope scope);
+    private static bool RemoveExisting(Dictionary<string, Func<object[], object>> plan, Scope scope)
+    {
+        var before = plan.Count;
+        foreach (var key in plan.Keys.ToArray())
+            if (scope.ContainsLocalKey(key)) plan.Remove(key);
+        return plan.Count != before;
+    }
 }

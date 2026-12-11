@@ -24,7 +24,15 @@ public sealed class CommandRegistrationDescriptor
         var resolve = typeof(IoC).GetMethods().Single(m => m.Name == "Resolve" && m.GetParameters().Length == 2).MakeGenericMethod(InterfaceType);
         var adapter = System.Linq.Expressions.Expression.Call(resolve, System.Linq.Expressions.Expression.Constant(QualifiedAdapterDependencyName), args);
         var command = System.Linq.Expressions.Expression.New(CommandType.GetConstructor([InterfaceType])!, adapter);
-        return System.Linq.Expressions.Expression.Lambda<Func<object[], object>>(System.Linq.Expressions.Expression.Convert(command, typeof(object)), args).Compile();
+        var validate = System.Linq.Expressions.Expression.Call(typeof(CommandRegistrationDescriptor).GetMethod(nameof(RequireItem))!, args);
+        return System.Linq.Expressions.Expression.Lambda<Func<object[], object>>(
+            System.Linq.Expressions.Expression.Block(validate, System.Linq.Expressions.Expression.Convert(command, typeof(object))), args).Compile();
     }
-    public static IGameItem RequireItem(object[] args) => args.Length == 1 && args[0] is IGameItem item ? item : throw new ArgumentException("Expected IGameItem.");
+    public static IGameItem RequireItem(object[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (args.Length != 1) throw new ArgumentException("Expected exactly one IGameItem.", nameof(args));
+        ArgumentNullException.ThrowIfNull(args[0]);
+        return args[0] is IGameItem item ? item : throw new ArgumentException("Expected IGameItem.", nameof(args));
+    }
 }

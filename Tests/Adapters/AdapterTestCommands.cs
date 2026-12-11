@@ -2,7 +2,8 @@ using SpaceBattle.Lib;
 namespace SpaceBattle.Tests;
 public sealed class AdapterTestMoveCommand(IMoving target) : ICommand
 {
-    public void Execute() => target.Position += target.Velocity;
+    private readonly IMoving _target = target ?? throw new ArgumentNullException(nameof(target));
+    public void Execute() => _target.Position += _target.Velocity;
 }
 public sealed class AdapterTestRotateCommand(IRotating target) : ICommand
 {
@@ -11,7 +12,8 @@ public sealed class AdapterTestRotateCommand(IRotating target) : ICommand
 
 public interface IAdapterTestBase { int Value { get; } }
 public interface IAdapterTestIntermediate : IAdapterTestBase;
-public interface IAdapterTestDerived : IAdapterTestIntermediate;
+public interface IAdapterTestOtherBranch : IAdapterTestBase;
+public interface IAdapterTestDerived : IAdapterTestIntermediate, IAdapterTestOtherBranch;
 
 public sealed class AdapterTestDerivedCommand(IAdapterTestDerived target) : ICommand
 {

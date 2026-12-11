@@ -10,6 +10,24 @@ public interface ITestUnsupportedMethodAdapter
 
 public class DynamicAdapterFactoryTests : IocFixture
 {
+    public interface IPropertyTypes
+    {
+        int Number { get; }
+        string? Label { get; }
+    }
+
+    [Fact]
+    public void GetterUsesRoleTypeAndPropagatesStrategyFailureUnchanged()
+    {
+        var adapter = new DynamicAdapterFactory<IPropertyTypes>().Create(new GameItem());
+        var failure = new InvalidOperationException("Property strategy failed.");
+        IoC.Resolve<ICommand>("IoC.Register", "Properties.Number", _ => "not an integer").Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Properties.Label", _ => null!).Execute();
+        Assert.Throws<InvalidCastException>(() => _ = adapter.Number);
+        Assert.Null(adapter.Label);
+        IoC.Resolve<ICommand>("IoC.Register", "Properties.Number", _ => throw failure).Execute();
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => _ = adapter.Number));
+    }
     [Fact]
     public void Create_ThrowsArgumentNullException_WhenItemIsNull()
     {
@@ -58,7 +76,8 @@ public class DynamicAdapterFactoryTests : IocFixture
         var item = new GameItem();
         var adapter = new DynamicAdapterFactory<IMoving>().Create(item);
 
-        Assert.ThrowsAny<Exception>(() => _ = adapter.Position);
+        Assert.Equal("Dependency 'Properties.Position' is not registered.",
+            Assert.Throws<KeyNotFoundException>(() => _ = adapter.Position).Message);
     }
 
     [Fact]
