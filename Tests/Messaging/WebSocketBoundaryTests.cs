@@ -130,10 +130,23 @@ public class WebSocketBoundaryTests
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"GameId\":\"game\"}")]
-    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":-1}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"CommandKey\":\"Move\",\"Arguments\":{}}")]
     [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":1}")]
     [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":1,\"CommandKey\":\"Move\"}")]
     public async Task IncompleteDtoIsRejectedBeforeRouting(string json)
+    {
+        await AssertRejectedBeforeRouting<System.Text.Json.JsonException>(json);
+    }
+
+    [Theory]
+    [InlineData("{\"GameId\":null,\"AgentId\":\"agent\",\"Generation\":1,\"CommandKey\":\"Move\",\"Arguments\":{}}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\" \",\"Generation\":1,\"CommandKey\":\"Move\",\"Arguments\":{}}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":-1,\"CommandKey\":\"Move\",\"Arguments\":{}}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":1,\"CommandKey\":\"\",\"Arguments\":{}}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":1,\"CommandKey\":\"Move\",\"Arguments\":null}")]
+    public Task InvalidDtoIsRejectedBeforeRouting(string json) => AssertRejectedBeforeRouting<InvalidDataException>(json);
+
+    private async Task AssertRejectedBeforeRouting<T>(string json) where T : Exception
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(json);
         var socket = new Mock<WebSocket>();
@@ -148,13 +161,22 @@ public class WebSocketBoundaryTests
         await new WebSocketMessageHandler(context.Object).RunAsync(CancellationToken.None);
         context.VerifyGet(x => x.Coordinator, Times.Never);
         socket.Verify(x => x.Abort(), Times.Once);
-        context.Verify(x => x.Disconnected(It.IsAny<InvalidDataException>()), Times.Once);
+        context.Verify(x => x.Disconnected(It.IsAny<T>()), Times.Once);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AuthorizationFailureIsReportedSeparatelyFromProtocolFailure(bool observe)
+    [InlineData("{\"id\":1,\"id\":2}")]
+    [InlineData("{\"nested\":[{\"id\":1,\"id\":2}]}")]
+    [InlineData("{\"GameId\":\"game\",\"AgentId\":\"agent\",\"Generation\":\"1\",\"CommandKey\":\"Move\",\"Arguments\":{}}")]
+    public void SerializerRejectsAmbiguousOrIllTypedJson(string json) =>
+        Assert.Throws<System.Text.Json.JsonException>(() => new JsonMessageSerializer()
+            .Deserialize<AgentActionMessage>(System.Text.Encoding.UTF8.GetBytes(json)));
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AuthorizationFailureIsReportedSeparatelyFromProtocolFailure(bool observe, bool observerFails)
     {
         var message = new AgentActionMessage("game", "agent", 1, "Move", new Dictionary<string, System.Text.Json.JsonElement>());
         var bytes = new JsonMessageSerializer().Serialize(message);
@@ -172,6 +194,8 @@ public class WebSocketBoundaryTests
         var context = Context(socket);
         context.SetupGet(x => x.Coordinator).Returns(coordinator.Object);
         var observer = observe ? new Mock<IMessageHandlingObserver>() : null;
+        if (observerFails)
+            observer!.Setup(x => x.Report(MessageHandlingResult.RejectedUnauthorized)).Throws(new InvalidOperationException("Observer unavailable."));
         await new WebSocketMessageHandler(context.Object, observer?.Object).RunAsync(CancellationToken.None);
         observer?.Verify(x => x.Report(MessageHandlingResult.RejectedUnauthorized), Times.Once);
 

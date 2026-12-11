@@ -44,11 +44,11 @@
 . Координатор проверяет поколение и дубли; роутер сверяет доверенные ID и allowlist, копирует payload, а воркер повторно проверяет поколение перед действием.
 . Барьер сигнализирует по полноте или таймауту. `MigrationHandoffCoordinator` открывает карантин на `2 × TTL` по `TimeProvider`. При вызове `CompleteMigration` на дедлайне или позднее он закрывает буфер, воспроизводит FIFO и под тем же lock публикует новый активный маршрут только после обработки всего буфера.
 
-Ключи модуля: `Messaging.Serializer`, `Messaging.Handler`, `Messaging.Coordinator`, `Messaging.GenerationState.Create`, `Messaging.GenerationValidator`; wiring использует `Messaging.Router`, `Adapters.IWebSocketMessageContext`, `Scopes.Current`. Маршрут и состояние принадлежат сессии/игре; worker Scope предоставляет хост.
+Одним пакетом публикуются `Messaging.Serializer`, `Messaging.Handler`, `Messaging.Coordinator`, `Messaging.GenerationState.Create`. Хост предоставляет `Messaging.GenerationValidator`, `Messaging.Router`, `Adapters.IWebSocketMessageContext` и worker Scope. У `Messaging.Handler` один ненулевой аргумент для адаптера, у остальных фабрик аргументов нет. Маршрут и состояние принадлежат сессии или игре.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон: **130 тестов**, без падений и пропусков; `-warnaserror` — 0 предупреждений и 0 ошибок. `SpaceBattle.Lib`: **100% Line / 100% Branch** (509/509 · 248/248). Roslyn: **0 комментариев** в 68 `.cs`-файлах `Core/` и `Tests/`.
+Локальный Release-прогон: **154 теста**, без падений и пропусков; `-warnaserror` — 0 предупреждений и 0 ошибок. Штатный CI-скрипт: **100% Line / 100% Branch** для `SpaceBattle.Lib` (588/588 · 282/282). Roslyn: **0 комментариев** в 69 `.cs`-файлах `Core/` и `Tests/`, токены и директивы сохранены. JSON с дублирующимися свойствами (включая вложенные), отсутствующими обязательными полями или неверными типами отклоняется. Исключение необязательного наблюдателя не отменяет аварийное закрытие и не подменяет исходную причину отключения.
 
 Проверены stale/duplicate и гонка Advance, подмена ID, граница карантина, replay и повтор после исключения. `ProxyBarrierScenarioTests` связывает два ожидаемых Proxy с реальным барьером, координаторами и `TrustedAgentActionRouter` (allowlist). Монотонные тестовые часы проверяют момент за один тик до дедлайна и ровно на дедлайне: молчание AgentB приводит к одному пробуждению, ход AgentA применяется, позднее решение AgentB отклоняется после Advance, оба свежих решения завершают следующий ход без таймаута.
 

@@ -9,6 +9,30 @@ using System.Net.WebSockets;
 using System.Net.Sockets;
 public class MessagingTests : IocFixture
 {
+    [Fact]
+    public void RegistrarRejectsMalformedArgumentsBeforeResolvingHostDependencies()
+    {
+        new RegisterMessagingDependenciesCommand().Execute();
+        foreach (var key in new[] { "Messaging.Serializer", "Messaging.GenerationState.Create", "Messaging.Coordinator", "Messaging.Handler" })
+            Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<object>(key, 1, 2)).ParamName);
+        Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<object>("Messaging.Handler", (object)null!)).ParamName);
+        var source = new object();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IWebSocketMessageContext", args =>
+        {
+            Assert.Same(source, Assert.Single(args));
+            return new Mock<IWebSocketMessageContext>().Object;
+        }).Execute();
+        Assert.IsType<WebSocketMessageHandler>(IoC.Resolve<object>("Messaging.Handler", source));
+        Assert.IsType<GameGenerationState>(IoC.Resolve<object>("Messaging.GenerationState.Create"));
+
+        var frozen = IoC.Resolve<Scope>("Scopes.New");
+        frozen.Freeze();
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            Assert.Throws<InvalidOperationException>(new RegisterMessagingDependenciesCommand().Execute);
+            Assert.False(frozen.ContainsLocalKey("Messaging.Serializer"));
+        }), frozen).Execute();
+    }
     private static AgentActionMessage Message(long generation = 1) => new("game", "agent", generation, "Commands.Move", new Dictionary<string, JsonElement>());
     [Fact] public void JsonRoundtripWithoutBinaries() { var serializer = new JsonMessageSerializer(); var bytes = serializer.Serialize(Message()); Assert.StartsWith("{", Encoding.UTF8.GetString(bytes)); Assert.Equal("Commands.Move", serializer.Deserialize<AgentActionMessage>(bytes).CommandKey); var snapshot = new GameStateSnapshot("game", 1, new Dictionary<string, IReadOnlyDictionary<string, JsonElement>>()); Assert.Equal(snapshot.GameId, serializer.Deserialize<GameStateSnapshot>(serializer.Serialize(snapshot)).GameId); Assert.Throws<JsonException>(() => serializer.Deserialize<AgentActionMessage>(Encoding.UTF8.GetBytes("null"))); Assert.Throws<JsonException>(() => serializer.Deserialize<AgentActionMessage>(Encoding.UTF8.GetBytes("bad"))); }
     [Fact] public void StaleAndDuplicateTurnsAreRejected() { var state = new GameGenerationState(); state.Advance("game", 1); var router = new Mock<IAgentActionRouter>(); var coordinator = new AgentTurnCoordinator(state, router.Object); Assert.False(coordinator.Accept(Message(0))); Assert.True(coordinator.Accept(Message())); Assert.False(coordinator.Accept(Message())); state.Advance("game", 2); Assert.True(coordinator.Accept(Message(2))); Assert.Throws<InvalidOperationException>(() => state.Advance("game", 2)); router.Verify(x => x.Route(It.IsAny<AgentActionMessage>()), Times.Exactly(2)); }
