@@ -80,7 +80,7 @@ public class CheckCollisionsCommandTests
         };
         var ship = CreateMockObj("ship", new[] { 0, 0 }, new[] { 1, 0 });
         var targetTorpedo = CreateMockObj("torpedo", new[] { 1, 0 }, new[] { 1, 0 });
-        var context = CreateContext(ship, new[] { ship, targetTorpedo }, storage);
+        var context = CreateContext(ship, new[] { ship, targetTorpedo, targetTorpedo }, storage);
 
         var cmd = new CheckCollisionsCommand(context.Object);
         cmd.Execute();
@@ -105,5 +105,26 @@ public class CheckCollisionsCommandTests
         var cmd = new CheckCollisionsCommand(context.Object);
 
         Assert.Throws<ArgumentException>(() => cmd.Execute());
+    }
+
+    [Fact]
+    public void InvalidBroadphaseElementsFailWithoutPublishingEvenWithoutMatchingForms()
+    {
+        var target = CreateMockObj("a", [0, 0], [0, 0]);
+        var storage = new Dictionary<(string, string), CollisionTree>();
+        var context = CreateContext(target, [], storage);
+        var candidates = new Mock<ICollisionCandidateProvider>();
+        var command = new CheckCollisionsCommand(new SpatialCollisionCheckContext(context.Object, candidates.Object));
+        candidates.Setup(x => x.GetCandidates(target)).Returns([null!]);
+        Assert.Equal("obj", Assert.Throws<ArgumentNullException>(command.Execute).ParamName);
+        candidates.Setup(x => x.GetCandidates(target)).Returns([CreateMockObj("b", [0], [0])]);
+        Assert.Equal("Position and velocity dimensions must match.", Assert.Throws<ArgumentException>(command.Execute).Message);
+        candidates.Setup(x => x.GetCandidates(target)).Returns([CreateMockObj("b", [0, 0], [0])]);
+        Assert.Throws<ArgumentException>(command.Execute);
+        context.VerifySet(x => x.HasCollision = It.IsAny<bool>(), Times.Never);
+        context.VerifySet(x => x.CollidedObjects = It.IsAny<IReadOnlyCollection<ICollisionObject>>(), Times.Never);
+        candidates.Setup(x => x.GetCandidates(target)).Returns(Array.Empty<ICollisionObject>());
+        command.Execute();
+        context.VerifySet(x => x.HasCollision = false, Times.Once);
     }
 }

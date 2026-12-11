@@ -21,16 +21,16 @@ public class CheckCollisionsCommand : ICommand
         ArgumentNullException.ThrowIfNull(storage);
 
         var collided = new List<ICollisionObject>();
+        var seen = new HashSet<ICollisionObject>(ReferenceEqualityComparer.Instance) { target };
         foreach (var obj in others)
         {
-            if (ReferenceEquals(target, obj))
-            {
-                continue;
-            }
+            ArgumentNullException.ThrowIfNull(obj);
+            if (!seen.Add(obj)) continue;
 
+            var relativeState = GetRelativeState(target, obj);
             if (storage.TryGetValue((target.Form, obj.Form), out var tree))
             {
-                if (tree.Contains(GetRelativeState(target, obj)))
+                if (tree.Contains(relativeState))
                 {
                     collided.Add(obj);
                 }

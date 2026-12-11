@@ -18,8 +18,7 @@ public class WriteCollisionInfoFileCommand : ICommand
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         ArgumentNullException.ThrowIfNull(states);
 
-        File.WriteAllLines(
-            filePath,
-            states.Select(s => $"{s.Item1},{s.Item2},{s.Item3},{s.Item4}"));
+        var lines = states.Select(s => FormattableString.Invariant($"{s.Item1},{s.Item2},{s.Item3},{s.Item4}")).ToArray();
+        File.WriteAllLines(filePath, lines);
     }
 }

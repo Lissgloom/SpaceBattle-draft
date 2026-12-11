@@ -7,6 +7,28 @@ namespace SpaceBattle.Tests;
 public class CollisionFileCommandsTests
 {
     [Fact]
+    public void FailedSourceEnumerationLeavesExistingFileUnchanged()
+    {
+        var path = Path.GetTempFileName();
+        var error = new InvalidOperationException("Enumeration failed.");
+        try
+        {
+            File.WriteAllText(path, "original");
+            var context = new Mock<ICollisionFileWritable>();
+            context.SetupGet(x => x.FilePath).Returns(path);
+            context.SetupGet(x => x.RelativeStates).Returns(States());
+            Assert.Same(error, Assert.Throws<InvalidOperationException>(new WriteCollisionInfoFileCommand(context.Object).Execute));
+            Assert.Equal("original", File.ReadAllText(path));
+        }
+        finally { File.Delete(path); }
+
+        IEnumerable<(int, int, int, int)> States()
+        {
+            yield return (1, 2, 3, 4);
+            throw error;
+        }
+    }
+    [Fact]
     public void Constructors_ShouldThrow_WhenContextIsNull()
     {
         Assert.Throws<ArgumentNullException>(() => new ReadCollisionInfoFileCommand(null!));

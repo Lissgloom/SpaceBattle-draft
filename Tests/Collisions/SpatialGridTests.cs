@@ -111,6 +111,43 @@ public sealed class SpatialGridTests : IocFixture
         public Vector Velocity => new(new int[Position.Dimension]);
     }
 
+    [Fact]
+    public void RelocationsAndRemovalDoNotKeepEmptyBuckets()
+    {
+        var grid = new SpatialGridIndex(1, 1, 0);
+        var field = typeof(SpatialGridIndex).GetField("_cells", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var buckets = Assert.IsAssignableFrom<System.Collections.IDictionary>(field.GetValue(grid));
+        var item = new Body(new Point(0));
+        for (var i = 0; i < 100; i++)
+        {
+            item.Position = new Point(i);
+            grid.Upsert(item);
+            Assert.Single(buckets.Keys);
+        }
+        Assert.True(grid.Remove(item));
+        Assert.Empty(buckets);
+    }
+
+    [Fact]
+    public void RejectsInvalidFactoryArgumentsAndPublishesOnlyToWritableScope()
+    {
+        var scope = IoC.Resolve<Scope>("Scopes.Current");
+        scope.Freeze();
+        var registration = CollisionsBroadphaseRegistration.Create();
+        Assert.Throws<InvalidOperationException>(registration.Execute);
+        Assert.False(scope.ContainsLocalKey("Collisions.SpatialGrid.Create"));
+        Assert.False(scope.ContainsLocalKey("Collisions.Broadphase.Check"));
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            registration.Execute();
+            Assert.Throws<ArgumentException>(() => IoC.Resolve<object>("Collisions.SpatialGrid.Create", 2));
+            Assert.Throws<ArgumentException>(() => IoC.Resolve<object>("Collisions.SpatialGrid.Create", 2, 10, 1, 0));
+            Assert.Throws<ArgumentNullException>(() => IoC.Resolve<object>("Collisions.SpatialGrid.Create", 2, null!));
+            Assert.Throws<ArgumentException>(() => IoC.Resolve<object>("Collisions.Broadphase.Check"));
+            Assert.Throws<ArgumentNullException>(() => IoC.Resolve<object>("Collisions.Broadphase.Check", Mock.Of<ICollisionCheckable>(), null!));
+        }), new Scope(scope)).Execute();
+    }
+
     [Theory]
     [InlineData(2)]
     [InlineData(3)]
