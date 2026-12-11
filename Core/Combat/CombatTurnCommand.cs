@@ -16,5 +16,11 @@ public sealed class CombatTurnCommand : ICommand
         _context = context;
     }
 
-    public void Execute() => _context.Item.ExecuteInTransaction(new MacroCommand(_context.Steps));
+    public void Execute()
+    {
+        var steps = _context.Steps;
+        if (steps.Count == 0) throw new ArgumentException("Combat turn plan must not be empty.", nameof(steps));
+        var plan = new MacroCommand(steps);
+        _context.Item.ExecuteInTransaction(plan);
+    }
 }

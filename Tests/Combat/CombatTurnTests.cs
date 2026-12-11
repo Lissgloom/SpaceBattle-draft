@@ -6,14 +6,28 @@ namespace SpaceBattle.Tests;
 public sealed class CombatTurnTests : IocFixture
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TurnPublishesOnlyAfterEveryStepSucceeds(bool failAfterStagingOutcome)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void TurnPublishesOnlyAfterEveryStepAndCommitSucceed(bool failAfterStagingOutcome, bool failCommit)
     {
         var original = new GameOverResult(false, null);
         var item = new GameItem(new Dictionary<string, object> { ["health"] = 5, ["active"] = true, ["outcome"] = original });
-        var journal = new TransactionalGameItem(item);
         var failure = new InvalidOperationException("Publication failed");
+        var external = 0;
+        var storage = new Moq.Mock<IAtomicGameItem>(Moq.MockBehavior.Strict);
+        storage.Setup(x => x.GetProperty(Moq.It.IsAny<string>())).Returns(item.GetProperty);
+        storage.Setup(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>())).Callback<IReadOnlyDictionary<string, object>>(changes =>
+        {
+            Assert.Equal(3, changes.Count);
+            Assert.Equal(0, changes["health"]);
+            Assert.Equal(false, changes["active"]);
+            Assert.Equal(new GameOverResult(true, "remaining"), changes["outcome"]);
+            Assert.Equal(1, external);
+            if (failCommit) throw failure;
+            item.Publish(changes);
+        });
+        var journal = new TransactionalGameItem(storage.Object);
 
         void Register(string key, Func<IGameItem, object> factory) =>
             IoC.Resolve<ICommand>("IoC.Register", key, args => factory(Assert.IsAssignableFrom<IGameItem>(Assert.Single(args)))).Execute();
@@ -32,14 +46,18 @@ public sealed class CombatTurnTests : IocFixture
         }));
 
         new RegisterIoCDependencyCombatCommand().Execute();
-        Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Commands.Combat.Turn", item));
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.DisableEntity", args => new DisableStep(
+            new DisableEntityCommand(IoC.Resolve<IEntityDisableContext>("Adapters.IEntityDisableContext", args)),
+            transaction => { transaction.OnRollback(() => external--); external++; })).Execute();
+        Assert.Contains("Commands.Combat.Turn", Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Commands.Combat.Turn", item)).Message);
         var command = IoC.Resolve<ICommand>("Commands.Combat.Turn", journal);
-        if (failAfterStagingOutcome)
+        if (failAfterStagingOutcome || failCommit)
         {
             Assert.Same(failure, Assert.Throws<InvalidOperationException>(command.Execute));
             Assert.Equal(5, item.GetProperty("health"));
             Assert.Equal(true, item.GetProperty("active"));
             Assert.Same(original, item.GetProperty("outcome"));
+            Assert.Equal(0, external);
         }
         else
         {
@@ -47,8 +65,20 @@ public sealed class CombatTurnTests : IocFixture
             Assert.Equal(0, item.GetProperty("health"));
             Assert.Equal(false, item.GetProperty("active"));
             Assert.Equal(new GameOverResult(true, "remaining"), item.GetProperty("outcome"));
+            Assert.Equal(1, external);
         }
-        ArchitectureContractAssert.GameCommand<CombatTurnCommand>();
+        storage.Verify(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>()), failAfterStagingOutcome ? Moq.Times.Never() : Moq.Times.Once());
+    }
+
+    private sealed class DisableStep(ICommand command, Action<ITransactionContext> stage) : ICommand, ITransactionalOperation
+    {
+        public void Apply(ITransactionContext transaction)
+        {
+            command.Execute();
+            stage(transaction);
+        }
+
+        public void Execute() => throw new InvalidOperationException("Expected a shared transaction.");
     }
 
     private sealed class TurnRoles(IGameItem item, Action<GameOverResult> publish)

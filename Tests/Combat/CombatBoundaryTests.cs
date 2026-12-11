@@ -11,7 +11,11 @@ public class CombatBoundaryTests : IocFixture
         var target = new Mock<IDamageApplicable>();
         target.SetupGet(x => x.Health).Returns(10);
         target.SetupGet(x => x.Damage).Returns(5);
-        Assert.Throws<ArgumentException>(() => new MacroCommand([new ApplyDamageCommand(target.Object), null!]).Execute());
+        var context = new Mock<ICombatTurnContext>(MockBehavior.Strict);
+        context.SetupGet(x => x.Steps).Returns([new ApplyDamageCommand(target.Object), null!]);
+        Assert.Throws<ArgumentException>(new CombatTurnCommand(context.Object).Execute);
+        context.SetupGet(x => x.Steps).Returns([]);
+        Assert.Contains("plan", Assert.Throws<ArgumentException>(new CombatTurnCommand(context.Object).Execute).Message);
         target.VerifySet(x => x.Health = It.IsAny<int>(), Times.Never);
     }
     [Fact] public void NegativeHealthNeverWrites()
