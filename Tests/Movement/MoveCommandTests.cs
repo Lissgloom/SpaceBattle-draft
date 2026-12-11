@@ -29,12 +29,14 @@ public class MoveCommandTests
     public void Execute_ShouldThrowException_WhenPositionCannotBeRead()
     {
         var mockMoving = new Mock<IMoving>();
-        mockMoving.SetupGet(m => m.Position).Throws<Exception>();
+        var error = new InvalidOperationException();
+        mockMoving.SetupGet(m => m.Position).Throws(error);
         mockMoving.SetupGet(m => m.Velocity).Returns(new Vector(-4, 1));
 
         var command = new MoveCommand(mockMoving.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
+        mockMoving.VerifySet(m => m.Position = It.IsAny<Point>(), Times.Never);
     }
 
     [Fact]
@@ -42,11 +44,13 @@ public class MoveCommandTests
     {
         var mockMoving = new Mock<IMoving>();
         mockMoving.SetupGet(m => m.Position).Returns(new Point(12, 5));
-        mockMoving.SetupGet(m => m.Velocity).Throws<Exception>();
+        var error = new NotSupportedException();
+        mockMoving.SetupGet(m => m.Velocity).Throws(error);
 
         var command = new MoveCommand(mockMoving.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<NotSupportedException>(command.Execute));
+        mockMoving.VerifySet(m => m.Position = It.IsAny<Point>(), Times.Never);
     }
 
     [Fact]
@@ -55,10 +59,12 @@ public class MoveCommandTests
         var mockMoving = new Mock<IMoving>();
         mockMoving.SetupGet(m => m.Position).Returns(new Point(12, 5));
         mockMoving.SetupGet(m => m.Velocity).Returns(new Vector(-4, 1));
-        mockMoving.SetupSet(m => m.Position = It.IsAny<Point>()).Throws<Exception>();
+        var error = new InvalidOperationException();
+        mockMoving.SetupSet(m => m.Position = new Point(8, 6)).Throws(error);
 
         var command = new MoveCommand(mockMoving.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
+        mockMoving.VerifySet(m => m.Position = new Point(8, 6), Times.Once);
     }
 }

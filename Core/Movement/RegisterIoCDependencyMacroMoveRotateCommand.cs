@@ -4,8 +4,11 @@ public sealed class RegisterIoCDependencyMacroMoveRotateCommand : ICommand
 {
     public void Execute()
     {
-        IoC.Resolve<ICommand>("IoC.Register", "Macro.Move", (object[] args) => new CreateMacroCommandStrategy("Specs.Move").Resolve(args)).Execute();
-        IoC.Resolve<ICommand>("IoC.Register", "Macro.Rotate", (object[] args) => new CreateMacroCommandStrategy("Specs.Rotate").Resolve(args)).Execute();
+        new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
+        {
+            ["Macro.Move"] = new CreateMacroCommandStrategy("Specs.Move").Resolve,
+            ["Macro.Rotate"] = new CreateMacroCommandStrategy("Specs.Rotate").Resolve
+        }).Execute();
     }
 
 }

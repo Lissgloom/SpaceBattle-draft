@@ -22,15 +22,17 @@
 
 ## 3. Поток выполнения, IoC и Scope
 
-. Фабрика `Commands.Move` получает одну цель и разрешает `IMoving`.
-. `MoveCommand` вычисляет `Position + Velocity` до записи позиции.
-. Макростратегия разрешает список команд для той же цели и собирает их в `MacroCommand`.
+1. Фабрика `Commands.Move` требует ровно одну ненулевую цель до разрешения `Adapters.IMoving`.
+2. `MoveCommand` вычисляет `Position + Velocity` до записи позиции.
+3. `Macro.Move` и `Macro.Rotate` публикуются одним пакетом. Сборка использует закреплённую версию Scope, отклоняет циклы и допускает повтор листовой команды.
 
 Ключи: `Commands.Move`, `Macro.Move`, `Macro.Rotate`; поставщики `Adapters.IMoving`, `Specs.Move`, `Specs.Rotate`, базовый `Commands.Macro`. Спецификации могут переопределяться в игровом `Scope`.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон **до docs-прохода**: `1672bed`, **88 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 234/234 · 120/120. Повторный запуск не выполнялся.
+Команды прогона и формат результатов — в [README](../README.md#модули-и-проверенная-база). Снимок Фазы 1 определяется коммитом `fix(move): publish macro factories atomically, test cycle rejection and harden tests`.
+
+Release `-warnaserror`: 0/0. Тесты: 109/109, без пропусков. `SpaceBattle.Lib`: Line 349/349, Branch 172/172.
 
 Проверены переполнение, несовпадение размерности, отсутствие записи при ошибке чтения/вычисления, сбой сеттера и отсутствующая спецификация.
 

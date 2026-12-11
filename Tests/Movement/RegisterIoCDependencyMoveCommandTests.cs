@@ -33,8 +33,12 @@ public class RegisterIoCDependencyMoveCommandTests : IocFixture
     {
         new RegisterIoCDependencyMoveCommand().Execute();
 
+        var calls = 0;
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IMoving", _ => ++calls).Execute();
         Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move"));
         Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", (object)null!));
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Commands.Move", new object(), new object()));
+        Assert.Equal(0, calls);
     }
 
     [Fact]
@@ -42,7 +46,10 @@ public class RegisterIoCDependencyMoveCommandTests : IocFixture
     {
         new RegisterIoCDependencyMoveCommand().Execute();
 
-        Assert.ThrowsAny<Exception>(
-            () => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Move", new Mock<IGameItem>().Object));
+        Assert.Contains("Adapters.IMoving", Assert.Throws<KeyNotFoundException>(
+            () => IoC.Resolve<ICommand>("Commands.Move", new object())).Message);
+        var error = new InvalidOperationException();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IMoving", _ => throw error).Execute();
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => IoC.Resolve<ICommand>("Commands.Move", new object())));
     }
 }
