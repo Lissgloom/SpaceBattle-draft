@@ -9,12 +9,12 @@ public class RegisterIoCDependencyRotateCommand : SpaceBattle.Lib.ICommand
             "Commands.Rotate",
             (object[] args) =>
             {
-                if (args.Length < 1 || args[0] is null)
+                if (args is not [object target])
                 {
-                    throw new ArgumentException("Expected non-null target object as first argument.");
+                    throw new ArgumentException("Expected exactly one non-null target.", nameof(args));
                 }
 
-                var rotating = IoC.Resolve<IRotating>("Adapters.IRotating", args[0]);
+                var rotating = IoC.Resolve<IRotating>("Adapters.IRotating", target);
                 return new RotateCommand(rotating);
             }).Execute();
     }

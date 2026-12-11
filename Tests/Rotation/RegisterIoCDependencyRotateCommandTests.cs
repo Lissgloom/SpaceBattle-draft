@@ -29,8 +29,12 @@ public class RegisterIoCDependencyRotateCommandTests : IocFixture
     {
         new RegisterIoCDependencyRotateCommand().Execute();
 
+        var calls = 0;
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IRotating", _ => ++calls).Execute();
         Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Rotate"));
         Assert.Throws<ArgumentException>(() => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Rotate", (object)null!));
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Commands.Rotate", new object(), new object()));
+        Assert.Equal(0, calls);
     }
 
     [Fact]
@@ -38,7 +42,10 @@ public class RegisterIoCDependencyRotateCommandTests : IocFixture
     {
         new RegisterIoCDependencyRotateCommand().Execute();
 
-        Assert.ThrowsAny<Exception>(
-            () => IoC.Resolve<SpaceBattle.Lib.ICommand>("Commands.Rotate", new Mock<IGameItem>().Object));
+        Assert.Contains("Adapters.IRotating", Assert.Throws<KeyNotFoundException>(
+            () => IoC.Resolve<ICommand>("Commands.Rotate", new object())).Message);
+        var error = new InvalidOperationException();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IRotating", _ => throw error).Execute();
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => IoC.Resolve<ICommand>("Commands.Rotate", new object())));
     }
 }

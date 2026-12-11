@@ -29,11 +29,13 @@ public class RotateCommandTests
     public void Execute_ShouldThrowException_WhenAngleCannotBeRead()
     {
         var mockRotating = new Mock<IRotating>();
-        mockRotating.SetupGet(m => m.Angle).Throws<Exception>();
+        var error = new InvalidOperationException();
+        mockRotating.SetupGet(m => m.Angle).Throws(error);
 
         var command = new RotateCommand(mockRotating.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
+        mockRotating.VerifySet(m => m.Angle = It.IsAny<Angle>(), Times.Never);
     }
 
     [Fact]
@@ -41,11 +43,13 @@ public class RotateCommandTests
     {
         var mockRotating = new Mock<IRotating>();
         mockRotating.SetupGet(m => m.Angle).Returns(new Angle(1));
-        mockRotating.SetupGet(m => m.AngularVelocity).Throws<Exception>();
+        var error = new NotSupportedException();
+        mockRotating.SetupGet(m => m.AngularVelocity).Throws(error);
 
         var command = new RotateCommand(mockRotating.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<NotSupportedException>(command.Execute));
+        mockRotating.VerifySet(m => m.Angle = It.IsAny<Angle>(), Times.Never);
     }
 
     [Fact]
@@ -54,10 +58,12 @@ public class RotateCommandTests
         var mockRotating = new Mock<IRotating>();
         mockRotating.SetupGet(m => m.Angle).Returns(new Angle(1));
         mockRotating.SetupGet(m => m.AngularVelocity).Returns(new Angle(1));
-        mockRotating.SetupSet(m => m.Angle = It.IsAny<Angle>()).Throws<Exception>();
+        var error = new InvalidOperationException();
+        mockRotating.SetupSet(m => m.Angle = new Angle(2)).Throws(error);
 
         var command = new RotateCommand(mockRotating.Object);
 
-        Assert.ThrowsAny<Exception>(() => command.Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(command.Execute));
+        mockRotating.VerifySet(m => m.Angle = new Angle(2), Times.Once);
     }
 }
