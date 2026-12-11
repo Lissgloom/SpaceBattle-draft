@@ -1,6 +1,10 @@
 namespace SpaceBattle.Lib;
 public static class IoC
 {
+    private const string CurrentKey = "Scopes.Current";
+    private const string NewKey = "Scopes.New";
+    private const string SetKey = "Scopes.Current.Set";
+    private const string RegisterKey = "IoC.Register";
     private static readonly ThreadLocal<Scope> Current = new(() => new Scope());
     public static T Resolve<T>(string key, string name, Func<object[], object> strategy) => Resolve<T>(key, [name, strategy]);
     public static T Resolve<T>(string key, params object[] args)
@@ -9,10 +13,10 @@ public static class IoC
         ArgumentNullException.ThrowIfNull(args);
         object result = key switch
         {
-            "Scopes.Current" => Current.Value!,
-            "Scopes.New" => CreateScope(args),
-            "Scopes.Current.Set" => new ActionCommand(() => SetScope(args)),
-            "IoC.Register" => Registration(args),
+            CurrentKey => Current.Value!,
+            NewKey => CreateScope(args),
+            SetKey => new ActionCommand(() => SetScope(args)),
+            RegisterKey => Registration(args),
             _ => Current.Value!.Resolve(key, args)
         };
         return (T)result;
@@ -34,8 +38,14 @@ public static class IoC
     {
         if (args.Length != 2 || args[0] is not string key || args[1] is not Func<object[], object> strategy)
             throw new ArgumentException("Expected key and dependency strategy.");
+        ValidateRegistrationKey(key);
+        return new ActionCommand(() => Current.Value!.Register(key, strategy));
+    }
+
+    internal static void ValidateRegistrationKey(string key)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        var target = Current.Value!;
-        return new ActionCommand(() => target.Register(key, strategy));
+        if (key is CurrentKey or NewKey or SetKey or RegisterKey)
+            throw new ArgumentException($"Dependency '{key}' is reserved.", nameof(key));
     }
 }

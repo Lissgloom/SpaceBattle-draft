@@ -43,7 +43,13 @@ jobs:
             --results-directory ./coverage \
             --verbosity normal
 
+      - name: Require 100% library line and branch coverage
+        id: coverage-gate
+        run: python3 .github/scripts/check-coverage.py ./coverage
+
       - name: Code Coverage Summary
+        id: coverage-summary
+        if: ${{ !cancelled() && (steps.coverage-gate.outcome == 'success' || steps.coverage-gate.outcome == 'failure') }}
         uses: irongut/CodeCoverageSummary@v1.3.0
         with:
           filename: "coverage/**/coverage.cobertura.xml"
@@ -53,6 +59,7 @@ jobs:
           thresholds: "70 90"
 
       - name: Add Coverage Comment to PR
+        if: ${{ !cancelled() && steps.coverage-summary.outcome == 'success' }}
         uses: marocchino/sticky-pull-request-comment@v2
         with:
           recreate: true

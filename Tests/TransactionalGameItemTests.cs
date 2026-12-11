@@ -74,23 +74,70 @@ public sealed class TransactionalGameItemTests
     }
 
     [Fact]
-    public void GeneralItemReceivesNoWritesBeforeCommitAndFailedSetterClosesFrame()
+    public void FailedAtomicPublicationLeavesAllPropertiesUnchangedAndClosesFrame()
     {
-        var original = new Mock<IGameItem>(MockBehavior.Strict);
+        var original = new Mock<IAtomicGameItem>(MockBehavior.Strict);
+        var basic = new GameItem(new Dictionary<string, object> { ["propA"] = 1, ["propB"] = 2, ["propC"] = 3 });
+        original.Setup(x => x.GetProperty(It.IsAny<string>())).Returns((string key) => basic.GetProperty(key));
         var item = new TransactionalGameItem(original.Object);
         using (item.BeginTransaction()) item.SetProperty("discarded", 6);
         original.VerifyNoOtherCalls();
-        original.Setup(x => x.SetProperty("data", 7));
-        item.ExecuteInTransaction(new ActionCommand(() => item.SetProperty("data", 7)));
-        original.Verify(x => x.SetProperty("data", 7), Times.Once);
         var error = new InvalidOperationException();
-        original.Setup(x => x.SetProperty("bad", 1)).Throws(error);
+        IReadOnlyDictionary<string, object>? pending = null;
+        original.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback((IReadOnlyDictionary<string, object> changes) => pending = changes).Throws(error);
         using var tx = item.BeginTransaction();
-        item.SetProperty("bad", 1);
+        item.SetProperty("propA", 4);
+        item.SetProperty("propB", 5);
+        item.SetProperty("propC", 6);
         Assert.Same(error, Assert.Throws<InvalidOperationException>(tx.Commit));
         Assert.Throws<InvalidOperationException>(tx.Rollback);
-        original.Setup(x => x.GetProperty("bad")).Returns(0);
-        Assert.Equal(0, item.GetProperty("bad"));
+        Assert.Equal(1, item.GetProperty("propA"));
+        Assert.Equal(2, item.GetProperty("propB"));
+        Assert.Equal(3, item.GetProperty("propC"));
+        Assert.NotNull(pending);
+        Assert.Equal(3, pending.Count);
+        Assert.Equal(4, pending["propA"]);
+        Assert.Equal(5, pending["propB"]);
+        Assert.Equal(6, pending["propC"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedCommitCompensatesNestedOperationsAndPreservesAllErrors(bool failRollback)
+    {
+        var original = new Mock<IAtomicGameItem>(MockBehavior.Strict);
+        var commit = new InvalidOperationException("commit");
+        var rollback = new NotSupportedException("rollback");
+        var order = new List<int>();
+        original.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback((IReadOnlyDictionary<string, object> changes) =>
+            {
+                Assert.Equal(42, changes["x"]);
+                order.Add(3);
+            }).Throws(commit);
+        var item = new TransactionalGameItem(original.Object);
+        var plan = new MacroCommand([new TransactionalMacroCommand([new Operation(context =>
+        {
+            order.Add(1);
+            context.OnRollback(() => order.Add(-1));
+            context.OnRollback(() =>
+            {
+                order.Add(-2);
+                if (failRollback) throw rollback;
+            });
+        })]), new ActionCommand(() => { order.Add(2); item.SetProperty("x", 42); })]);
+
+        if (failRollback)
+            Assert.Equal(new Exception[] { commit, rollback },
+                Assert.Throws<AggregateException>(() => item.ExecuteInTransaction(plan)).InnerExceptions);
+        else
+            Assert.Same(commit, Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(plan)));
+        Assert.Equal([1, 2, 3, -2, -1], order);
+
+        using var frame = item.BeginTransaction();
+        Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(plan));
     }
 
     [Fact]

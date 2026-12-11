@@ -64,6 +64,7 @@ public class CreateMacroCommandStrategyTests : IocFixture
 
         Assert.Throws<ArgumentException>(() => strategy.Resolve());
         Assert.Throws<ArgumentException>(() => strategy.Resolve((object)null!));
+        Assert.Throws<ArgumentNullException>(() => strategy.Resolve(null!));
     }
 
     [Fact]
@@ -71,9 +72,51 @@ public class CreateMacroCommandStrategyTests : IocFixture
     {
         var target = new Mock<IGameItem>().Object;
 
-        Assert.ThrowsAny<Exception>(() => new CreateMacroCommandStrategy("Specs.Missing").Resolve(target));
+        Assert.Contains("Specs.Missing", Assert.Throws<KeyNotFoundException>(() => new CreateMacroCommandStrategy("Specs.Missing").Resolve(target)).Message);
 
         IoC.Resolve<SpaceBattle.Lib.ICommand>("IoC.Register", "Specs.Broken", (object[] _) => new[] { "Commands.Unknown" }).Execute();
-        Assert.ThrowsAny<Exception>(() => new CreateMacroCommandStrategy("Specs.Broken").Resolve(target));
+        Assert.Contains("Commands.Unknown", Assert.Throws<KeyNotFoundException>(() => new CreateMacroCommandStrategy("Specs.Broken").Resolve(target)).Message);
     }
+
+    [Theory]
+    [InlineData(false, "Specs.A -> Specs.A")]
+    [InlineData(true, "Specs.A -> Specs.B -> Specs.A")]
+    public void RejectsCyclesAndRecoversForRepeatedLeaf(bool mutual, string path)
+    {
+        var scope = IoC.Resolve<Scope>("Scopes.Current");
+        var a = new CreateMacroCommandStrategy("Specs.A");
+        Register("Macro.A", a.Resolve);
+        Register("Macro.B", new CreateMacroCommandStrategy("Specs.B").Resolve);
+        Register("Specs.A", _ => new[] { mutual ? "Macro.B" : "Macro.A" });
+        Register("Specs.B", _ => new[] { "Macro.A" });
+        Assert.Contains(path, Assert.Throws<InvalidOperationException>(() => a.Resolve(new object())).Message);
+        Assert.Same(scope, IoC.Resolve<Scope>("Scopes.Current"));
+
+        var executions = 0;
+        Register("Specs.A", _ => new[] { "Commands.Leaf", "Commands.Leaf" });
+        Register("Commands.Leaf", _ => new ActionCommand(() => executions++));
+        a.Resolve(new object()).Execute();
+        Assert.Equal(2, executions);
+    }
+
+    [Fact]
+    public void RejectsExcessiveDepthAndPreservesFactoryErrorIdentity()
+    {
+        for (var i = 0; i < 65; i++)
+        {
+            var index = i;
+            Register($"Macro.{index}", new CreateMacroCommandStrategy($"Specs.{index}").Resolve);
+            Register($"Specs.{index}", _ => new[] { $"Macro.{index + 1}" });
+        }
+        var error = Assert.Throws<InvalidOperationException>(() => IoC.Resolve<ICommand>("Macro.0", new object()));
+        Assert.Contains("depth", error.Message);
+        Assert.Contains("Specs.63 -> Specs.64", error.Message);
+
+        var original = new NotSupportedException();
+        Register("Specs.0", _ => throw original);
+        Assert.Same(original, Assert.Throws<NotSupportedException>(() => IoC.Resolve<ICommand>("Macro.0", new object())));
+    }
+
+    private static void Register(string key, Func<object[], object> strategy) =>
+        IoC.Resolve<ICommand>("IoC.Register", key, strategy).Execute();
 }

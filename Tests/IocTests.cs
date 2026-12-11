@@ -29,11 +29,23 @@ public class IocTests : IocFixture
         Assert.Throws<ArgumentNullException>(() => IoC.Resolve<int>("x", (object[])null!));
         Assert.Same(root, IoC.Resolve<Scope>("Scopes.Current"));
     }
-    [Fact] public void RegistrationCapturesScopeAndThreadsAreIsolated()
+    [Fact] public void BothRegistrationFormsUseTheScopeAtExecution()
     {
-        var registration = IoC.Resolve<ICommand>("IoC.Register", "x", _ => 42);
+        var single = IoC.Resolve<ICommand>("IoC.Register", "x", _ => 42);
+        var batch = new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>> { ["y"] = _ => 43 });
+        var child = new Scope();
+        new InSeparateScopeCommand(new MacroCommand([single, batch]), child).Execute();
         var root = IoC.Resolve<Scope>("Scopes.Current");
-        new InSeparateScopeCommand(registration, new Scope()).Execute();
+        Assert.False(root.ContainsLocalKey("x"));
+        Assert.False(root.ContainsLocalKey("y"));
+        Assert.True(child.ContainsLocalKey("x"));
+        Assert.True(child.ContainsLocalKey("y"));
+    }
+
+    [Fact] public void ThreadsAreIsolated()
+    {
+        var root = IoC.Resolve<Scope>("Scopes.Current");
+        IoC.Resolve<ICommand>("IoC.Register", "x", _ => 42).Execute();
         Assert.Equal(42, IoC.Resolve<int>("x"));
         Exception? error = null;
         var thread = new Thread(() => {
@@ -43,8 +55,10 @@ public class IocTests : IocFixture
                 IoC.Resolve<ICommand>("IoC.Register", "x", _ => 7).Execute();
                 Assert.Equal(7, IoC.Resolve<int>("x"));
             } catch (Exception ex) { error = ex; }
-        });
-        thread.Start(); thread.Join(); Assert.Null(error);
+        }) { IsBackground = true };
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(5)), "The isolated IoC worker did not complete within five seconds.");
+        Assert.Null(error);
         Assert.Equal(42, IoC.Resolve<int>("x"));
     }
 }

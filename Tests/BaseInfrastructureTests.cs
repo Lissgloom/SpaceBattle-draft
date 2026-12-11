@@ -4,9 +4,18 @@ namespace SpaceBattle.Tests;
 
 public class BaseInfrastructureTests : IocFixture
 {
-    [Fact] public void EmptyAndLongMacroExecute()
+    [Fact] public void LongMacroExecutesAllStepsAndPreservesControlPositions()
     {
-        new MacroCommand(Enumerable.Repeat<ICommand>(new EmptyCommand(), 100000)).Execute();
+        const int length = 100_000;
+        var count = 0;
+        var positions = new List<int>();
+        var ordinary = new ActionCommand(() => count++);
+        var checkpoint = new ActionCommand(() => positions.Add(count++));
+        new MacroCommand(Enumerable.Range(0, length).Select<int, ICommand>(index =>
+            index is 0 or length / 2 or length - 1 ? checkpoint : ordinary)).Execute();
+        Assert.Equal(length, count);
+        Assert.Equal([0, length / 2, length - 1], positions);
+        new EmptyCommand().Execute();
         Assert.Throws<ArgumentNullException>(() => new ActionCommand(null!));
     }
 

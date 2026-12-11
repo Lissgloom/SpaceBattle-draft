@@ -4,7 +4,7 @@ public sealed class RedirectingScope
 {
     public RedirectingScope(Scope initialParent)
     {
-        Validate(initialParent);
+        FreezeConfiguration(initialParent);
         Anchor = new Scope(initialParent, redirecting: true);
     }
 
@@ -12,15 +12,16 @@ public sealed class RedirectingScope
 
     public void Publish(Scope preparedParent)
     {
-        Validate(preparedParent);
+        FreezeConfiguration(preparedParent);
         Anchor.PublishParent(preparedParent);
     }
 
-    private static void Validate(Scope parent)
+    private static void FreezeConfiguration(Scope parent)
     {
         ArgumentNullException.ThrowIfNull(parent);
         for (Scope? scope = parent; scope is not null; scope = scope.Parent)
             if (scope.IsRedirecting)
                 throw new ArgumentException("Published configuration must have fixed ancestry.", nameof(parent));
+        for (Scope? scope = parent; scope is not null; scope = scope.Parent) scope.Freeze();
     }
 }

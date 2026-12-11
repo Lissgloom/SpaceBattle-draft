@@ -12,4 +12,9 @@ public sealed class MacroCommand : ICommand
                 throw new ArgumentException("Command sequence must not contain null elements.", nameof(commands));
     }
     public void Execute() { foreach (var command in _commands) command.Execute(); }
+
+    internal void ApplyWithin(ITransactionContext context)
+    {
+        foreach (var command in _commands) TransactionCoordinator.Apply(command, context);
+    }
 }

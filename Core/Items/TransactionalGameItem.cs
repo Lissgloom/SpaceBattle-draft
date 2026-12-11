@@ -9,11 +9,11 @@ public interface IGameItemTransaction : IDisposable
 
 public sealed class TransactionalGameItem : IGameItem
 {
-    private readonly IGameItem _inner;
+    private readonly IAtomicGameItem _inner;
     private Frame? _current;
     private long _lastId;
 
-    public TransactionalGameItem(IGameItem inner)
+    public TransactionalGameItem(IAtomicGameItem inner)
     {
         ArgumentNullException.ThrowIfNull(inner);
         _inner = inner;
@@ -46,9 +46,10 @@ public sealed class TransactionalGameItem : IGameItem
     public void ExecuteInTransaction(ICommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (_current is not null)
+            throw new InvalidOperationException("A coordinated action must own the root property transaction.");
         using var transaction = BeginTransaction();
-        command.Execute();
-        transaction.Commit();
+        TransactionCoordinator.Execute(context => TransactionCoordinator.Apply(command, context), transaction.Commit);
     }
 
     private void Finish(Frame frame, bool commit)
@@ -61,10 +62,9 @@ public sealed class TransactionalGameItem : IGameItem
             if (!commit) return;
             if (frame.Parent is { } parent)
                 foreach (var (name, value) in frame.Changes) parent.Changes[name] = value;
-            else if (_inner is GameItem item)
-                item.Publish(frame.Changes);
             else
-                foreach (var (name, value) in frame.Changes) _inner.SetProperty(name, value);
+                _inner.Publish(new System.Collections.ObjectModel.ReadOnlyDictionary<string, object>(
+                    new Dictionary<string, object>(frame.Changes, StringComparer.Ordinal)));
         }
         finally
         {

@@ -19,10 +19,29 @@ public sealed class TransactionalMacroCommand : ICommand, ITransactionalOperatio
         foreach (var operation in _operations) operation.Apply(transaction);
     }
 
-    public void Execute()
+    public void Execute() => TransactionCoordinator.Execute(Apply, static () => { });
+}
+
+internal static class TransactionCoordinator
+{
+    internal static void Apply(ICommand command, ITransactionContext context)
+    {
+        switch (command)
+        {
+            case ITransactionalOperation operation: operation.Apply(context); break;
+            case MacroCommand macro: macro.ApplyWithin(context); break;
+            default: command.Execute(); break;
+        }
+    }
+
+    internal static void Execute(Action<ITransactionContext> apply, Action commit)
     {
         var journal = new RollbackJournal();
-        try { Apply(journal); }
+        try
+        {
+            apply(journal);
+            commit();
+        }
         catch (Exception original)
         {
             var failures = journal.Rollback();

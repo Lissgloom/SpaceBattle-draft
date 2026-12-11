@@ -47,6 +47,53 @@ public sealed class RedirectingScopeTests
     }
 
     [Fact]
+    public async Task MacroAssemblyKeepsOneVersionAcrossPublication()
+    {
+        using var specRead = new ManualResetEventSlim();
+        using var released = new ManualResetEventSlim();
+        var oldRoot = new Scope();
+        var old = new Scope(oldRoot);
+        var next = new Scope();
+        var seen = new List<int>();
+        Configure(old, 1, () =>
+        {
+            var spec = new[] { "Commands.Shared", "Commands.Shared" };
+            specRead.Set();
+            Assert.True(released.Wait(TimeSpan.FromSeconds(10)), "Publication did not release the old specification.");
+            return spec;
+        });
+        Configure(next, 2, () => ["Commands.Shared"]);
+        var redirect = new RedirectingScope(old);
+        var local = new Scope(redirect.Anchor);
+        var strategy = new CreateMacroCommandStrategy("Specs.Shared");
+        var run = new InSeparateScopeCommand(new ActionCommand(() => strategy.Resolve(new object()).Execute()), local);
+        var worker = Task.Run(run.Execute);
+        try
+        {
+            Assert.True(specRead.Wait(TimeSpan.FromSeconds(5)), "The worker did not read the old specification.");
+            redirect.Publish(next);
+            Assert.Throws<InvalidOperationException>(() => Register(oldRoot, "blocked", () => 1));
+            var batch = new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>> { ["blocked"] = _ => 1 });
+            Assert.Throws<InvalidOperationException>(() => new InSeparateScopeCommand(batch, next).Execute());
+            Assert.False(next.ContainsLocalKey("blocked"));
+        }
+        finally
+        {
+            released.Set();
+            await worker.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        run.Execute();
+        Assert.Equal([1, 1, 2], seen);
+
+        void Configure(Scope scope, int version, Func<string[]> spec) => new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            new RegisterIoCDependencyMacroCommand().Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Specs.Shared", _ => spec()).Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Commands.Shared", _ => new ActionCommand(() => seen.Add(version))).Execute();
+        }), scope).Execute();
+    }
+
+    [Fact]
     public void RejectsNullAndMutableAncestryWithoutChangingActiveParent()
     {
         var original = new Scope();

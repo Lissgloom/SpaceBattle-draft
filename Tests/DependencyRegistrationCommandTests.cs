@@ -6,6 +6,21 @@ public class DependencyRegistrationCommandTests : IocFixture
     [Fact] public void DependenciesStayInChildScope() { var root = IoC.Resolve<object>("Scopes.Current"); var child = IoC.Resolve<object>("Scopes.New"); var command = new DependencyRegistrationCommand(new Dictionary<string,Func<object[],object>>{{"answer",_=>42}}); new InSeparateScopeCommand(command,child).Execute(); Assert.Throws<KeyNotFoundException>(()=>IoC.Resolve<int>("answer")); IoC.Resolve<ICommand>("Scopes.Current.Set",child).Execute(); Assert.Equal(42,IoC.Resolve<int>("answer")); IoC.Resolve<ICommand>("Scopes.Current.Set",root).Execute(); }
     [Fact] public void RejectsNull() { Assert.Throws<ArgumentNullException>(()=>new DependencyRegistrationCommand(null!)); }
 
+    [Theory]
+    [InlineData("IoC.Register")]
+    [InlineData("Scopes.Current")]
+    [InlineData("Scopes.New")]
+    [InlineData("Scopes.Current.Set")]
+    public void ReservedRegistrationKeysAreRejectedWithoutPublishingAnyEntry(string key)
+    {
+        var scope = IoC.Resolve<Scope>("Scopes.Current");
+        Assert.Contains(key, Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("IoC.Register", key, _ => 1)).Message);
+        var entries = new Dictionary<string, Func<object[], object>> { ["valid"] = _ => 2, [key] = _ => 1 };
+        Assert.Contains(key, Assert.Throws<ArgumentException>(() => new DependencyRegistrationCommand(entries).Execute()).Message);
+        Assert.False(scope.ContainsLocalKey("valid"));
+        Assert.False(scope.ContainsLocalKey(key));
+    }
+
     [Fact]
     public void SnapshotsAndValidatesStrategiesBeforeExecution()
     {

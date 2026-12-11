@@ -12,7 +12,7 @@ public sealed class DependencyRegistrationCommand : ICommand
         var snapshot = new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal);
         foreach (var (key, strategy) in dependencies)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(key);
+            IoC.ValidateRegistrationKey(key);
             ArgumentNullException.ThrowIfNull(strategy);
             snapshot.Add(key, strategy);
         }
