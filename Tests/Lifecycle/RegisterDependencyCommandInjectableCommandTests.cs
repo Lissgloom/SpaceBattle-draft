@@ -28,5 +28,7 @@ public class RegisterDependencyCommandInjectableCommandTests : IocFixture
         var second = IoC.Resolve<CommandInjectableCommand>("Commands.CommandInjectable");
 
         Assert.NotSame(first, second);
+        Assert.Contains("Commands.CommandInjectable", Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Commands.CommandInjectable", new GameItem())).Message);
+        Assert.Contains("Commands.CommandInjectable", Assert.Throws<InvalidOperationException>(new RegisterDependencyCommandInjectableCommand().Execute).Message);
     }
 }

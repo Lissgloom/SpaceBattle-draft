@@ -2,6 +2,9 @@ namespace SpaceBattle.Lib;
 
 public sealed class RegisterIoCDependencyActionsStopCommand : ICommand
 {
-    public void Execute() { IoC.Resolve<ICommand>("IoC.Register", "Actions.Stop", (object[] args) => args.Length == 1 && args[0] is not null ? new StopCommand(IoC.Resolve<IStoppable>("Adapters.IStoppable", args[0])) : throw new ArgumentException("Expected target.")).Execute(); }
-
+    public void Execute() => new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
+    {
+        ["Actions.Stop"] = args => args is [{ } target] ? new StopCommand(IoC.Resolve<IStoppable>("Adapters.IStoppable", target))
+            : throw new ArgumentException("Actions.Stop expects one non-null target.", nameof(args))
+    }, rejectExisting: true).Execute();
 }

@@ -15,20 +15,42 @@ public class LifecycleBoundaryTests
         target.SetupGet(x => x.Injectable).Returns(injectable);
         target.SetupGet(x => x.QueuedCommand).Returns(injectable);
         target.SetupGet(x => x.Receiver).Returns(receiver.Object);
-        receiver.Setup(x => x.Receive(injectable)).Throws<InvalidOperationException>();
-        Assert.Throws<InvalidOperationException>(() => new StartCommand(target.Object).Execute());
+        var error = new InvalidOperationException("Queue rejected entry");
+        receiver.Setup(x => x.Receive(injectable)).Throws(error);
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => new StartCommand(target.Object).Execute()));
         target.VerifySet(x => x.ActiveCommand = It.IsAny<ICommandInjectable>(), Times.Never);
         injectable.Execute();
         work.Verify(x => x.Execute(), Times.Never);
     }
 
-    [Fact] public void InjectionAndExecutionCanRunConcurrently()
+    [Fact] public async Task InjectionDoesNotChangeTheDelegateAlreadyExecuting()
     {
         var injectable = new CommandInjectableCommand();
-        int count = 0;
-        var command = new ActionCommand(() => Interlocked.Increment(ref count));
-        injectable.Inject(command);
-        Parallel.For(0, 10000, _ => { injectable.Inject(command); injectable.Execute(); });
-        Assert.Equal(10000, count);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timeout = TimeSpan.FromSeconds(5);
+        var completed = 0;
+        var replacement = 0;
+        injectable.Inject(new ActionCommand(() =>
+        {
+            entered.SetResult();
+            release.Task.WaitAsync(timeout).GetAwaiter().GetResult();
+            Interlocked.Increment(ref completed);
+        }));
+        var executing = Task.Run(injectable.Execute);
+        try
+        {
+            await entered.Task.WaitAsync(timeout);
+            injectable.Inject(new ActionCommand(() => replacement++));
+            injectable.Execute();
+            Assert.Equal(1, replacement);
+            Assert.Equal(0, Volatile.Read(ref completed));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await executing.WaitAsync(timeout);
+        }
+        Assert.Equal(1, completed);
     }
 }

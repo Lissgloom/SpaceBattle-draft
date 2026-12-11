@@ -25,6 +25,8 @@ public class StartCommand : ICommand
         ArgumentNullException.ThrowIfNull(receiver);
         if (!ReferenceEquals(injectable, queued))
             throw new ArgumentException("The queued command must be the injectable wrapper.");
+        if (repeatable is RepeaterCommand repeater && !repeater.UsesEntry(queued))
+            throw new ArgumentException("The repeater must schedule the same proxy.");
 
         injectable.Inject(repeatable);
         try

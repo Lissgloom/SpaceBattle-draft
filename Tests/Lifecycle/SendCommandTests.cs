@@ -46,12 +46,14 @@ public class SendCommandTests
     {
         var commandToSend = new Mock<ICommand>();
         var receiverMock = new Mock<ICommandReceiver>();
-        receiverMock.Setup(r => r.Receive(It.IsAny<ICommand>())).Throws<InvalidOperationException>();
+        var error = new InvalidOperationException("Receiver rejected command");
+        receiverMock.Setup(r => r.Receive(commandToSend.Object)).Throws(error);
 
         var sendable = new Mock<ISendable>();
         sendable.SetupGet(s => s.Command).Returns(commandToSend.Object);
         sendable.SetupGet(s => s.Receiver).Returns(receiverMock.Object);
 
-        Assert.Throws<InvalidOperationException>(() => new SendCommand(sendable.Object).Execute());
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => new SendCommand(sendable.Object).Execute()));
+        receiverMock.Verify(r => r.Receive(commandToSend.Object), Times.Once);
     }
 }

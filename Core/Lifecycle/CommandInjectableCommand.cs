@@ -4,6 +4,8 @@ public class CommandInjectableCommand : ICommand, ICommandInjectable
 {
     private ICommand? _command;
 
+    internal bool Targets(ICommand command) => ReferenceEquals(Volatile.Read(ref _command), command);
+
     public void Inject(ICommand command)
     {
         ArgumentNullException.ThrowIfNull(command);

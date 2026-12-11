@@ -41,6 +41,33 @@ public sealed class RepeaterLifecycleTests
     }
 
     [Fact]
+    public void AStepThatStopsItsOwnProxyDoesNotEnqueueItAgain()
+    {
+        var queue = new TestReceiver();
+        var wrapper = new CommandInjectableCommand();
+        IStoppable state = null!;
+        var repeater = new RepeaterCommand(new ActionCommand(() => new StopCommand(state).Execute()), queue, wrapper, 3);
+        var role = new State(wrapper, queue, repeater);
+        state = role;
+        new StartCommand(role).Execute();
+        queue.Pending.Dequeue().Execute();
+        Assert.Null(role.ActiveCommand);
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
+    public void AThrowingStepPropagatesItsErrorWithoutEnqueueing()
+    {
+        var queue = new TestReceiver();
+        var wrapper = new CommandInjectableCommand();
+        var error = new InvalidOperationException("Step rejected");
+        var repeater = new RepeaterCommand(new ActionCommand(() => throw error), queue, wrapper, 3);
+        wrapper.Inject(repeater);
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(wrapper.Execute));
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
     public void LimitStopsReschedulingAndExhaustedDecoratorIsInert()
     {
         var queue = new TestReceiver();
@@ -64,6 +91,19 @@ public sealed class RepeaterLifecycleTests
         state.SetupGet(x => x.Receiver).Returns(queue);
         Assert.Throws<ArgumentException>(new StartCommand(state.Object).Execute);
         Assert.Empty(queue.Pending);
+        Assert.Throws<InvalidOperationException>(wrapper.Execute);
+    }
+
+    [Fact]
+    public void RepeaterCannotBeStartedOnAnUnrelatedProxy()
+    {
+        var queue = new TestReceiver();
+        var wrapper = new CommandInjectableCommand();
+        var repeater = new RepeaterCommand(new EmptyCommand(), queue, new CommandInjectableCommand(), 2);
+        var role = new State(wrapper, queue, repeater);
+        Assert.Throws<ArgumentException>(new StartCommand(role).Execute);
+        Assert.Empty(queue.Pending);
+        Assert.Null(role.ActiveCommand);
         Assert.Throws<InvalidOperationException>(wrapper.Execute);
     }
 

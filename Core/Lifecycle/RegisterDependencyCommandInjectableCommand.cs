@@ -1,12 +1,13 @@
 namespace SpaceBattle.Lib;
 
-public class RegisterDependencyCommandInjectableCommand : SpaceBattle.Lib.ICommand
+public sealed class RegisterDependencyCommandInjectableCommand : ICommand
 {
     public void Execute()
     {
-        IoC.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
-            "Commands.CommandInjectable",
-            (object[] _) => new CommandInjectableCommand()).Execute();
+        new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
+        {
+            ["Commands.CommandInjectable"] = args => args is [] ? new CommandInjectableCommand()
+                : throw new ArgumentException("Commands.CommandInjectable expects no arguments.", nameof(args))
+        }, rejectExisting: true).Execute();
     }
 }

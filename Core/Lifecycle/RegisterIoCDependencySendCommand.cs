@@ -1,21 +1,10 @@
 namespace SpaceBattle.Lib;
 
-public class RegisterIoCDependencySendCommand : SpaceBattle.Lib.ICommand
+public sealed class RegisterIoCDependencySendCommand : ICommand
 {
-    public void Execute()
+    public void Execute() => new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
     {
-        IoC.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
-            "Commands.Send",
-            (object[] args) =>
-            {
-                if (args.Length < 1 || args[0] is null)
-                {
-                    throw new ArgumentException("Expected non-null target object as first argument.");
-                }
-
-                var sendable = IoC.Resolve<ISendable>("Adapters.ISendable", args);
-                return new SendCommand(sendable);
-            }).Execute();
-    }
+        ["Commands.Send"] = args => args is [{ } target] ? new SendCommand(IoC.Resolve<ISendable>("Adapters.ISendable", target))
+            : throw new ArgumentException("Commands.Send expects one non-null target.", nameof(args))
+    }, rejectExisting: true).Execute();
 }

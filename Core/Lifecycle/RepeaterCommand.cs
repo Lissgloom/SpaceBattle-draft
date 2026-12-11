@@ -4,8 +4,10 @@ public sealed class RepeaterCommand : ICommand
 {
     private readonly ICommand _step;
     private readonly ICommandReceiver _receiver;
-    private readonly ICommand _entry;
+    private readonly CommandInjectableCommand _entry;
     private int _remaining;
+
+    internal bool UsesEntry(ICommand entry) => ReferenceEquals(_entry, entry);
 
     public RepeaterCommand(ICommand step, ICommandReceiver receiver, CommandInjectableCommand entry, int repetitions)
     {
@@ -23,6 +25,6 @@ public sealed class RepeaterCommand : ICommand
     {
         if (_remaining == 0) return;
         _step.Execute();
-        if (--_remaining > 0) _receiver.Receive(_entry);
+        if (--_remaining > 0 && _entry.Targets(this)) _receiver.Receive(_entry);
     }
 }

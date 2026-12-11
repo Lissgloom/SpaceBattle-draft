@@ -36,7 +36,7 @@ public class RegisterIoCDependencyActionsStartCommandTests : IocFixture
     {
         new RegisterIoCDependencyActionsStartCommand().Execute();
 
-        Assert.ThrowsAny<Exception>(
-            () => IoC.Resolve<SpaceBattle.Lib.ICommand>("Actions.Start", new Mock<IGameItem>().Object));
+        Assert.Contains("Adapters.IStartable", Assert.Throws<KeyNotFoundException>(
+            () => IoC.Resolve<SpaceBattle.Lib.ICommand>("Actions.Start", new Mock<IGameItem>().Object)).Message);
     }
 }
