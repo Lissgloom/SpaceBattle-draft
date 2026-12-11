@@ -6,6 +6,63 @@ namespace SpaceBattle.Tests;
 public class GameBuilderScopeTests : IocFixture
 {
     [Fact]
+    public void FrozenConfigurationRejectsRegistrationButSupportsBuildingBelowRedirectingAnchor()
+    {
+        var registration = new RegisterIoCDependencyGameSessionBuilderCommand();
+        var configuration = IoC.Resolve<Scope>("Scopes.New");
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            registration.Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", _ => new TestQueue()).Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Game.Session.WrapReceiver", _ => new Mock<ICommandReceiver>().Object).Execute();
+        }), configuration).Execute();
+        var anchor = new RedirectingScope(configuration).Anchor;
+        new InSeparateScopeCommand(new ActionCommand(() => Assert.Throws<InvalidOperationException>(registration.Execute)), configuration).Execute();
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
+            var result = builder.Build(new("id", [], new Dictionary<string, string[]>(), 1));
+            Assert.NotSame(anchor, result.Scope);
+            Assert.Same(anchor, IoC.Resolve<Scope>("Scopes.Current"));
+        }), anchor).Execute();
+    }
+
+    [Theory]
+    [InlineData("GameBuilder.Commands.Macro", true)]
+    [InlineData("Game.Session.Context.Create", true)]
+    [InlineData("Game.Repository.Create", false)]
+    [InlineData("Game.Items.Create", true)]
+    [InlineData("Game.Session.Scope.Create", true)]
+    [InlineData("Game.Session.Build.InitStorage", true)]
+    [InlineData("Game.Session.Build.PopulateEntities", true)]
+    [InlineData("Game.Session.Builder.Default", false)]
+    public void RegistrationFactoriesRejectMalformedArguments(string key, bool requiresArgument)
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var invalid = requiresArgument ? new object[][] { [], [null!], [new object()], [new object(), new object()] } : [[new object()]];
+        foreach (var args in invalid)
+            Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<object>(key, args)).ParamName);
+    }
+
+    [Fact]
+    public void PublishedEntityLookupRejectsInvalidIdAndOtherFactoriesRejectExtraArguments()
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", _ => new TestQueue()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.WrapReceiver", _ => new Mock<ICommandReceiver>().Object).Execute();
+        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
+        var session = builder.Build(new("id", [], new Dictionary<string, string[]> { ["Specs.Action"] = ["Commands.First"] }, 1));
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            Assert.Same(session.Repository, IoC.Resolve<ISessionEntityStore>("GameBuilder.Repository"));
+            Assert.Same(session.CommandQueue, IoC.Resolve<ICommandContainer>("Engine.Loop.Container"));
+            Assert.NotNull(IoC.Resolve<ICommandReceiver>("Game.CommandsReceiver"));
+            Assert.Equal("id", Assert.Throws<ArgumentException>(() => IoC.Resolve<IGameItem>("GameBuilder.Entity.Get", " ")).ParamName);
+            Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<object>("GameBuilder.Entity.Get")).ParamName);
+            Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<object>("Specs.Action", 1)).ParamName);
+        }), session.Scope).Execute();
+    }
+    [Fact]
     public void TwoLiveGamesKeepSeparateScopesQueuesEntitiesAndSpecs()
     {
         new RegisterIoCDependencyGameSessionBuilderCommand().Execute();

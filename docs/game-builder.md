@@ -41,17 +41,17 @@
 
 ## 3. Поток выполнения, IoC и Scope
 
-. Builder получает контекст по blueprint и создаёт дочерний Scope.
-. Внутри него он разрешает список команд-стадий и запускает макрокоманду: инициализация хранилища и очереди, затем наполнение сущностями.
-. Стадии `ITransactionalOperation` используют общий журнал до создания `GameSessionResult`. Если стадия завершается ошибкой, компенсации откатывают записи в обратном порядке внутри дочернего Scope; Builder восстанавливает исходные ссылки контекста, а `InSeparateScopeCommand` — предыдущий активный Scope.
+1. Builder получает контекст по blueprint и создаёт дочерний Scope.
+2. Внутри него он разрешает список команд-стадий и запускает макрокоманду: инициализация хранилища и очереди, затем наполнение сущностями.
+3. Стадии `ITransactionalOperation` используют общий журнал до создания `GameSessionResult`. Если стадия завершается ошибкой, компенсации откатывают записи в обратном порядке внутри дочернего Scope; Builder восстанавливает исходные ссылки контекста, а `InSeparateScopeCommand` — предыдущий активный Scope.
 
-Сборка: `Game.Session.Builder.Default`, `Game.Session.Context.Create`, `Game.Session.Scope.Create`, `Game.Session.Build.InitStorage`, `Game.Session.Build.PopulateEntities`, `GameBuilder.Commands.Macro`. Фабрики: `Game.Repository.Create`, `Game.Session.CreateCommandQueue`, `Game.Items.Create`, `Game.Session.WrapReceiver`. Стадии публикуют `Game.Session.Id`, `GameBuilder.Repository`, `GameBuilder.Entity.Get`, `Game.CommandsReceiver`, `Engine.Loop.Container`, `Engine.Loop.FrameLimit` и ключи blueprint.
+Регистратор публикует одним пакетом `Game.Session.Builder.Default`, `Game.Session.Context.Create`, `Game.Session.Scope.Create`, `Game.Session.Build.InitStorage`, `Game.Session.Build.PopulateEntities`, `GameBuilder.Commands.Macro`, `Game.Repository.Create` и `Game.Items.Create`. Хост предоставляет `Game.Session.CreateCommandQueue` (без аргументов) и `Game.Session.WrapReceiver` (с очередью). Стадия хранилища сначала создаёт репозиторий, очередь и receiver, затем одним пакетом публикует `Game.Session.Id`, `GameBuilder.Repository`, `GameBuilder.Entity.Get`, `Game.CommandsReceiver`, `Engine.Loop.Container`, `Engine.Loop.FrameLimit` и `Specs.*`, после чего сохраняет ссылки в контексте. Фабрики модуля проверяют число и тип аргументов до выполнения тела фабрики.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон: **106 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 443/443 · 170/170. Roslyn: 0 комментариев в 69 `.cs`-файлах.
+Локальный Release-прогон: **131 тест**, без падений и пропусков; `-warnaserror` 0/0. Штатный CI-скрипт для `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 523/523 · 206/206. Roslyn: 0 комментариев в 70 `.cs`-файлах, токены и директивы сохранены.
 
-Проверены последовательность стадий, изоляция игр и подключение внешнего хранилища. Тест частично выполненной записи подтверждает удаление новой сущности, восстановление прежней записи, очистку ссылок контекста и восстановление родительского Scope.
+Проверены последовательность стадий, изоляция игр, отказ регистрации в замороженной конфигурации, создание игры через `RedirectingScope` и точная арность фабрик. Тест частично выполненной записи подтверждает удаление новой сущности, восстановление прежней записи, очистку ссылок контекста и восстановление родительского Scope. При ошибке компенсации тест проверяет идентичность первичного и вторичного исключений и выполнение оставшегося отката. Архитектурные тесты используют общий `ArchitectureContractAssert`.
 
 ## 5. «Отче наш», границы и шпаргалка
 

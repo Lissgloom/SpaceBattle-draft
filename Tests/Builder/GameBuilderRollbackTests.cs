@@ -7,9 +7,10 @@ namespace SpaceBattle.Tests;
 public sealed class GameBuilderRollbackTests : IocFixture
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ExternalStoreAndContextRecoverFromPartialSave(bool fail)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ExternalStoreAndContextRecoverFromPartialSave(bool fail, bool failCompensation)
     {
         new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
         var parent = IoC.Resolve<Scope>("Scopes.Current");
@@ -23,19 +24,26 @@ public sealed class GameBuilderRollbackTests : IocFixture
         Register("Game.Session.Context.Create", _ => createContext.Object);
         Register("Game.Session.CreateCommandQueue", _ => new Mock<ICommandContainer>().Object);
         Register("Game.Session.WrapReceiver", _ => new Mock<ICommandReceiver>().Object);
+        var primary = new InvalidOperationException("External save failed after mutation.");
+        var compensation = new InvalidOperationException("External remove reported failure.");
         Register("Game.Repository.Create", _ => new DelegateSessionEntityStore((id, item) =>
         {
             external[id] = item;
-            if (fail && id == "new") throw new InvalidOperationException("External save failed after mutation.");
+            if (fail && id == "new") throw primary;
         }, id =>
         {
             Assert.NotSame(parent, IoC.Resolve<Scope>("Scopes.Current"));
             external.Remove(id);
+            if (failCompensation) throw compensation;
         }, id => external[id]));
         var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
         if (fail)
         {
-            Assert.Throws<InvalidOperationException>(() => builder.Build(blueprint));
+            if (failCompensation)
+                Assert.Collection(Assert.Throws<AggregateException>(() => builder.Build(blueprint)).InnerExceptions,
+                    error => Assert.Same(primary, error), error => Assert.Same(compensation, error));
+            else
+                Assert.Same(primary, Assert.Throws<InvalidOperationException>(() => builder.Build(blueprint)));
             Assert.Same(previous, Assert.Single(external).Value);
             Assert.Null(createContext.Object.Scope);
             Assert.Null(createContext.Object.Repository);

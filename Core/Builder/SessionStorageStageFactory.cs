@@ -1,3 +1,5 @@
+using static SpaceBattle.Lib.RegisterIoCDependencyGameSessionBuilderCommand;
+
 namespace SpaceBattle.Lib;
 public sealed class SessionStorageStageFactory : ISessionStorageBuildable
 {
@@ -5,19 +7,28 @@ public sealed class SessionStorageStageFactory : ISessionStorageBuildable
     public SessionStorageStageFactory(IGameSessionContext context) { ArgumentNullException.ThrowIfNull(context); _context = context; }
     public Action InitializeStorage => () =>
     {
-        _context.Repository = IoC.Resolve<ISessionEntityStore>("Game.Repository.Create");
-        _context.CommandQueue = IoC.Resolve<ICommandContainer>("Game.Session.CreateCommandQueue");
-        var repository = _context.Repository;
-        var queue = _context.CommandQueue;
+        var repository = IoC.Resolve<ISessionEntityStore>("Game.Repository.Create");
+        var queue = IoC.Resolve<ICommandContainer>("Game.Session.CreateCommandQueue");
         var blueprint = _context.Blueprint;
-        Register("Game.Session.Id", _ => blueprint.SessionId);
-        Register("Engine.Loop.FrameLimit", _ => blueprint.FrameLimit);
-        Register("GameBuilder.Repository", _ => repository);
-        Register("GameBuilder.Entity.Get", args => repository.Retrieve((string)args[0]));
-        Register("Engine.Loop.Container", _ => queue);
         var receiver = IoC.Resolve<ICommandReceiver>("Game.Session.WrapReceiver", queue);
-        Register("Game.CommandsReceiver", _ => receiver);
-        foreach (var spec in _context.Blueprint.MacroSpecs) { var value = spec.Value.ToArray(); Register(spec.Key, _ => value.ToArray()); }
+        var dependencies = new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal)
+        {
+            ["Game.Session.Id"] = Factory(() => blueprint.SessionId),
+            ["Engine.Loop.FrameLimit"] = Factory(() => blueprint.FrameLimit),
+            ["GameBuilder.Repository"] = Factory(() => repository),
+            ["GameBuilder.Entity.Get"] = Factory((string id) =>
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(id);
+                return repository.Retrieve(id);
+            }),
+            ["Engine.Loop.Container"] = Factory(() => queue),
+            ["Game.CommandsReceiver"] = Factory(() => receiver)
+        };
+        foreach (var (key, steps) in blueprint.MacroSpecs)
+            dependencies.Add(key, Factory(() => steps.ToArray()));
+
+        new DependencyRegistrationCommand(dependencies).Execute();
+        _context.Repository = repository;
+        _context.CommandQueue = queue;
     };
-    private void Register(string key, Func<object[], object> strategy) => IoC.Resolve<ICommand>("IoC.Register", key, strategy).Execute();
 }
