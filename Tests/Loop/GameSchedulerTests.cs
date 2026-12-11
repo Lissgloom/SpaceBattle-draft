@@ -135,6 +135,43 @@ public sealed class GameSchedulerTests
         Assert.Throws<ArgumentNullException>(() => new GameScheduler(1, 1, TimeSpan.Zero, TimeProvider.System, null!));
     }
 
+    [Fact]
+    public async Task FailedCommandCannotLeakItsScopeIntoHandlerOrNextCommand()
+    {
+        var anchor = new RedirectingScope(new Scope()).Anchor;
+        var scope = new Scope(anchor);
+        scope.Freeze();
+        var error = new InvalidOperationException("Command failed after changing scope.");
+        var scheduler = new GameScheduler(1, 2, TimeSpan.FromDays(1), TimeProvider.System, (_, failure) =>
+        {
+            Assert.Same(error, failure);
+            Assert.Same(scope, IoC.Resolve<Scope>("Scopes.Current"));
+            return new ActionCommand(() => IoC.Resolve<ICommand>("Scopes.Current.Set", new Scope()).Execute());
+        });
+        var game = scheduler.AddGame(scope, 2);
+        var ran = false;
+        try
+        {
+            game.Pause();
+            game.Receive(new ActionCommand(() =>
+            {
+                IoC.Resolve<ICommand>("Scopes.Current.Set", new Scope()).Execute();
+                throw error;
+            }));
+            game.Receive(new ActionCommand(() =>
+            {
+                Assert.Same(scope, IoC.Resolve<Scope>("Scopes.Current"));
+                ran = true;
+            }));
+        }
+        finally
+        {
+            scheduler.SoftStop();
+            await scheduler.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        Assert.True(ran);
+    }
+
     private static ICommand Rethrow(ICommand _, Exception error) => new ActionCommand(() => throw error);
 
     private sealed class TestClock : TimeProvider

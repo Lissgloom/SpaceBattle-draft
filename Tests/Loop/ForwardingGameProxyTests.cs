@@ -6,6 +6,65 @@ namespace SpaceBattle.Tests;
 public sealed class ForwardingGameProxyTests
 {
     [Fact]
+    public void InlineAndStaleSignalsDoNotReenterOrDeliverTwice()
+    {
+        var first = new EmptyCommand();
+        var second = new EmptyCommand();
+        var delivered = new List<ICommand>();
+        Action stale = null!;
+        Action ready = null!;
+        var attempts = 0;
+        var proxy = new ForwardingGameProxy(new Route((command, retry) =>
+        {
+            switch (++attempts)
+            {
+                case 1: stale = retry; retry(); retry(); Assert.Equal(1, attempts); return ForwardingResult.Full;
+                case 3: ready = retry; return ForwardingResult.Full;
+                default: delivered.Add(command); return ForwardingResult.Accepted;
+            }
+        }), 2);
+        proxy.Receive(first);
+        proxy.Receive(second);
+        proxy.Execute();
+        stale();
+        Assert.Same(first, Assert.Single(delivered));
+        ready();
+        ready();
+        Assert.Equal(new ICommand[] { first, second }, delivered);
+    }
+
+    [Fact]
+    public async Task FailedRetryKeepsFifoAndAllowsExplicitRecovery()
+    {
+        var error = new InvalidOperationException("Retry failed.");
+        Action ready = null!;
+        var attempts = 0;
+        var proxy = new ForwardingGameProxy(new Route((_, retry) =>
+        {
+            switch (++attempts)
+            {
+                case 1: ready = retry; return ForwardingResult.Full;
+                case 2: throw error;
+                case 3: return (ForwardingResult)99;
+                default: return ForwardingResult.Closed;
+            }
+        }), 2);
+        var first = new EmptyCommand();
+        var second = new EmptyCommand();
+        proxy.Receive(first);
+        proxy.Receive(second);
+        proxy.Execute();
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(ready));
+        Assert.Equal("Unknown forwarding result.", Assert.Throws<InvalidOperationException>(proxy.Execute).Message);
+        proxy.Execute();
+        Assert.Equal(new ICommand[] { first, second }, await proxy.Closed.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private sealed class Route(Func<ICommand, Action, ForwardingResult> forward) : IForwardingRoute
+    {
+        public ForwardingResult TryForward(ICommand command, Action retryWhenReady) => forward(command, retryWhenReady);
+    }
+    [Fact]
     public async Task ClosedMailboxCompletesProxyWithUndeliveredCommands()
     {
         var scheduler = new GameScheduler(1, 1, TimeSpan.Zero, new FailOnceClock(), Fail);

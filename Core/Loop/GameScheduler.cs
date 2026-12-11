@@ -154,10 +154,10 @@ public sealed class GameScheduler
                 command = game.Mailbox.Pull();
                 NotifyForwarders(game);
             }
-            try { command.Execute(); }
+            try { new InSeparateScopeCommand(command, game.Scope).Execute(); }
             catch (Exception error)
             {
-                try { _onError(command, error).Execute(); }
+                try { new InSeparateScopeCommand(new ActionCommand(() => _onError(command, error).Execute()), game.Scope).Execute(); }
                 catch (Exception handlerError) { _failures.Enqueue(new AggregateException(error, handlerError)); }
             }
         }

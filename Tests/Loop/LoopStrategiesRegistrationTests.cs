@@ -6,6 +6,15 @@ namespace SpaceBattle.Tests;
 
 public class LoopStrategiesRegistrationTests : IocFixture
 {
+    [Fact]
+    public void StrategiesRejectArgumentsBeforeResolvingDependencies()
+    {
+        new RegisterLoopCanProceedInitializationCommand().Execute();
+        new RegisterLoopCanProceedRuntimeCommand().Execute();
+        new RegisterLoopCanProceedStandardCommand().Execute();
+        foreach (var key in new[] { "Engine.Loop.CanProceed", "Engine.Loop.CanProceed.Init", "Engine.Loop.CanProceed.Runtime" })
+            Assert.Equal("args", Assert.Throws<ArgumentException>(() => IoC.Resolve<bool>(key, 1)).ParamName);
+    }
     [Theory]
     [InlineData(10, true)]
     [InlineData(0, false)]

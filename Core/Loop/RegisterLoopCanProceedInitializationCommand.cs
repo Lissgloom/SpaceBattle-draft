@@ -4,26 +4,22 @@ public class RegisterLoopCanProceedInitializationCommand : SpaceBattle.Lib.IComm
 {
     public void Execute()
     {
-        IoC.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
+        LoopStrategyRegistration.Publish(
             "Engine.Loop.CanProceed.Init",
-            (object[] _) =>
+            () =>
             {
                 var container = IoC.Resolve<ICommandContainer>("Engine.Loop.Container");
                 if (container.Size <= 0)
                 {
-                    return (object)false;
+                    return false;
                 }
 
                 var initialTick = IoC.Resolve<int>("Engine.Loop.CurrentTick.Get");
                 IoC.Resolve<SpaceBattle.Lib.ICommand>("Engine.Loop.StartTick.Set", initialTick).Execute();
 
-                IoC.Resolve<SpaceBattle.Lib.ICommand>(
-                    "IoC.Register",
-                    "Engine.Loop.CanProceed",
-                    (object[] _) => (object)IoC.Resolve<bool>("Engine.Loop.CanProceed.Runtime")).Execute();
+                LoopStrategyRegistration.Publish("Engine.Loop.CanProceed", () => IoC.Resolve<bool>("Engine.Loop.CanProceed.Runtime"));
 
-                return (object)true;
-            }).Execute();
+                return true;
+            });
     }
 }

@@ -14,7 +14,7 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
     private readonly int _capacity;
     private readonly object _gate = new();
     private readonly TaskCompletionSource<IReadOnlyList<ICommand>> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private bool _waiting;
+    private RetrySignal? _retry;
 
     public ForwardingGameProxy(IForwardingRoute destination, int capacity)
     {
@@ -41,15 +41,18 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
     {
         lock (_gate)
         {
-            if (!_waiting) ForwardPending();
+            if (_retry is null) ForwardPending();
         }
     }
 
-    private void Retry()
+    private void Retry(RetrySignal signal)
     {
         lock (_gate)
         {
-            _waiting = false;
+            if (!ReferenceEquals(_retry, signal)) return;
+            signal.Signaled = true;
+            if (!signal.Waiting) return;
+            _retry = null;
             ForwardPending();
         }
     }
@@ -58,19 +61,37 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
     {
         while (_pending.TryPeek(out var head))
         {
-            var result = _destination.TryForward(head, Retry);
+            var signal = new RetrySignal();
+            _retry = signal;
+            ForwardingResult result;
+            try { result = _destination.TryForward(head, () => Retry(signal)); }
+            catch { _retry = null; throw; }
             if (result == ForwardingResult.Accepted)
             {
+                _retry = null;
                 _pending.Dequeue();
                 continue;
             }
             if (result == ForwardingResult.Full)
             {
-                _waiting = true;
+                if (signal.Signaled)
+                {
+                    _retry = null;
+                    continue;
+                }
+                signal.Waiting = true;
                 return;
             }
+            _retry = null;
+            if (result != ForwardingResult.Closed) throw new InvalidOperationException("Unknown forwarding result.");
             _closed.SetResult(Array.AsReadOnly(_pending.ToArray()));
             _pending.Clear();
         }
+    }
+
+    private sealed class RetrySignal
+    {
+        public bool Signaled { get; set; }
+        public bool Waiting { get; set; }
     }
 }

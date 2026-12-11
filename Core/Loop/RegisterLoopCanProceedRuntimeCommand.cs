@@ -4,10 +4,9 @@ public class RegisterLoopCanProceedRuntimeCommand : SpaceBattle.Lib.ICommand
 {
     public void Execute()
     {
-        IoC.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
+        LoopStrategyRegistration.Publish(
             "Engine.Loop.CanProceed.Runtime",
-            (object[] _) =>
+            () =>
             {
                 var container = IoC.Resolve<ICommandContainer>("Engine.Loop.Container");
                 var frameLimit = IoC.Resolve<int>("Engine.Loop.FrameLimit");
@@ -18,13 +17,10 @@ public class RegisterLoopCanProceedRuntimeCommand : SpaceBattle.Lib.ICommand
 
                 if (!hasCapacity)
                 {
-                    IoC.Resolve<SpaceBattle.Lib.ICommand>(
-                        "IoC.Register",
-                        "Engine.Loop.CanProceed",
-                        (object[] _) => (object)IoC.Resolve<bool>("Engine.Loop.CanProceed.Init")).Execute();
+                    LoopStrategyRegistration.Publish("Engine.Loop.CanProceed", () => IoC.Resolve<bool>("Engine.Loop.CanProceed.Init"));
                 }
 
-                return (object)hasCapacity;
-            }).Execute();
+                return hasCapacity;
+            });
     }
 }
