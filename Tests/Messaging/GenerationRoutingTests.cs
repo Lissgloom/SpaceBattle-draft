@@ -50,6 +50,51 @@ public sealed class GenerationRoutingTests
         Assert.Equal(1, applied);
     }
 
+    [Fact]
+    public async Task InFlightCommandDoesNotBlockAnotherGameFromAdvancingAndRouting()
+    {
+        var state = new GameGenerationState();
+        Assert.False(state.IsCurrent("game", 1));
+        state.Advance("game", 1);
+        Assert.False(state.IsCurrent("game", -1));
+        state.Advance("other", 1);
+        var first = new QueuedReceiver();
+        var second = new QueuedReceiver();
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timeout = TimeSpan.FromSeconds(5);
+        Router(state, first, _ => new ActionCommand(() =>
+        {
+            entered.SetResult();
+            Assert.True(release.Wait(timeout + timeout));
+        })).Route(Message());
+        var applied = 0;
+        var router = new TrustedAgentActionRouter("other", "agent", state, second,
+            new Dictionary<string, Func<AgentActionMessage, ICommand>>
+            {
+                ["Move"] = _ => new ActionCommand(() => applied++)
+            });
+        var inFlight = Task.Run(first.RunNext);
+        try
+        {
+            await entered.Task.WaitAsync(timeout);
+            await Task.Run(() =>
+            {
+                state.Advance("other", 2);
+                var coordinator = new AgentTurnCoordinator(state, router);
+                Assert.False(coordinator.Accept(Message() with { GameId = "other" }));
+                Assert.True(coordinator.Accept(Message() with { GameId = "other", Generation = 2 }));
+                second.RunNext();
+            }).WaitAsync(timeout);
+            Assert.Equal(1, applied);
+        }
+        finally
+        {
+            release.Set();
+            await inFlight.WaitAsync(timeout);
+        }
+    }
+
     [Theory]
     [InlineData("other-game", "agent", "Move")]
     [InlineData("game", "other-agent", "Move")]
