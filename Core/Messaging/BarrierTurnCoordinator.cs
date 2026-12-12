@@ -18,8 +18,14 @@ public sealed class BarrierTurnCoordinator : IDiagnosticAgentTurnCoordinator
     public MessageHandlingResult Handle(AgentActionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        var result = _destination.Handle(message);
-        if (result == MessageHandlingResult.Accepted) _barrier.Record(message.Generation, message.AgentId);
-        return result;
+        if (!_barrier.TryReserve(message.Generation, message.AgentId)) return MessageHandlingResult.RejectedByCoordinator;
+        var accepted = false;
+        try
+        {
+            var result = _destination.Handle(message);
+            accepted = result == MessageHandlingResult.Accepted;
+            return result;
+        }
+        finally { _barrier.Complete(message.AgentId, accepted); }
     }
 }

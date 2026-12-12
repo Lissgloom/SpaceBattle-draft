@@ -62,4 +62,6 @@
 
 [F-P2-08] Serialize generation transitions and commands per GameId.
 
-Release (-warnaserror): 0 errors, 0 warnings. 161 tests, 0 failures, 0 skipped. SpaceBattle.Lib: Line 605/605, Branch 284/284 (100% Line / 100% Branch). Roslyn: 69 files, 0 comments, tokens and directives preserved.
+`BarrierTurnCoordinator` резервирует слот до маршрутизации. Дедлайн запрещает новые допуски, даже если поколение ещё актуально. Уже принятая в обработку доставка завершается до пробуждения; обработчик вызывается вне блокировки барьера и обязан возвращать управление. Отказ или исключение освобождает слот для повтора, пока приём открыт. Исходящая рассылка и подключение барьера к циклу хоста остаются задачами интеграции.
+
+Release (-warnaserror): 0 errors, 0 warnings. 165 tests, 0 failures, 0 skipped. SpaceBattle.Lib: Line 665/665, Branch 320/320 (100% Line / 100% Branch). Roslyn: 69 files, 0 comments, tokens and directives preserved.

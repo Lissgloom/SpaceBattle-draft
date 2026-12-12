@@ -6,6 +6,8 @@ public sealed class AgentResponseBarrier
     private readonly HashSet<string> _remaining = new(StringComparer.Ordinal);
     private readonly TaskCompletionSource<bool> _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly long _generation;
+    private bool _timedOut;
+    private int _pending;
 
     public AgentResponseBarrier(long generation, IEnumerable<string> agents, TimeSpan timeout,
         TimeProvider clock, ICommand wake)
@@ -30,13 +32,40 @@ public sealed class AgentResponseBarrier
 
     public bool Record(long generation, string agent)
     {
+        lock (_gate)
+        {
+            if (!TryReserve(generation, agent)) return false;
+            Complete(agent, true);
+            return true;
+        }
+    }
+
+    internal bool TryReserve(long generation, string agent)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(agent);
         lock (_gate)
         {
-            if (generation != _generation || _finished.Task.IsCompleted || !_remaining.Remove(agent)) return false;
-            if (_remaining.Count == 0) _finished.SetResult(true);
+            if (generation != _generation || _timedOut || !_remaining.Remove(agent)) return false;
+            _pending++;
             return true;
         }
+    }
+
+    internal void Complete(string agent, bool accepted)
+    {
+        lock (_gate)
+        {
+            if (!accepted) _remaining.Add(agent);
+            _pending--;
+            FinishIfReady();
+        }
+    }
+
+    private void FinishIfReady()
+    {
+        if (_pending != 0) return;
+        if (_timedOut) _finished.TrySetResult(false);
+        else if (_remaining.Count == 0) _finished.SetResult(true);
     }
 
     private async Task<bool> WaitAndWakeAsync(TimeSpan timeout, TimeProvider clock, ICommand wake)
@@ -44,9 +73,14 @@ public sealed class AgentResponseBarrier
         try { await _finished.Task.WaitAsync(timeout, clock).ConfigureAwait(false); }
         catch (TimeoutException)
         {
-            lock (_gate) _finished.TrySetResult(false);
+            lock (_gate)
+            {
+                _timedOut = true;
+                FinishIfReady();
+            }
         }
+        var result = await _finished.Task.ConfigureAwait(false);
         wake.Execute();
-        return await _finished.Task.ConfigureAwait(false);
+        return result;
     }
 }

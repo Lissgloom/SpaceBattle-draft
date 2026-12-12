@@ -45,6 +45,11 @@ public sealed class ProxyBarrierScenarioTests
         Assert.Equal(1, Volatile.Read(ref wakes));
         queue.Commands.Dequeue().Execute();
         Assert.Equal(1, position);
+        var late = new Moq.Mock<IAgentTurnCoordinator>(Moq.MockBehavior.Strict);
+        Assert.True(generations.IsCurrent(game, generation));
+        Assert.False(new TurnProxy(game, "AgentB", new BarrierTurnCoordinator(late.Object, first)).Play(generation));
+        late.VerifyNoOtherCalls();
+        Assert.Empty(queue.Commands);
         const long next = generation + 1;
         generations.Advance(game, next);
         Assert.True(generations.IsCurrent(game, next));
@@ -65,6 +70,50 @@ public sealed class ProxyBarrierScenarioTests
         queue.Commands.Dequeue().Execute();
         Assert.Equal(12, position);
         Assert.Empty(queue.Commands);
+    }
+
+    [Fact]
+    public async Task UnsuccessfulDeliveryFreesTheAgentSlotForRetry()
+    {
+        var clock = new TurnClock();
+        var wakes = 0;
+        var barrier = new AgentResponseBarrier(7, ["AgentA"], TimeSpan.FromSeconds(1), clock,
+            new ActionCommand(() => Interlocked.Increment(ref wakes)));
+        var target = new Moq.Mock<IAgentTurnCoordinator>(Moq.MockBehavior.Strict);
+        var error = new InvalidOperationException();
+        target.SetupSequence(x => x.Accept(Moq.It.IsAny<AgentActionMessage>())).Returns(false).Throws(error).Returns(true);
+        var proxy = new TurnProxy("game", "AgentA", new BarrierTurnCoordinator(target.Object, barrier));
+        Assert.False(proxy.Play(7));
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => proxy.Play(7)));
+        Assert.False(barrier.Completion.IsCompleted);
+        Assert.True(proxy.Play(7));
+        Assert.True(await barrier.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(proxy.Play(7));
+        target.Verify(x => x.Accept(Moq.It.IsAny<AgentActionMessage>()), Moq.Times.Exactly(3));
+        Assert.Equal(1, wakes);
+    }
+
+    [Fact]
+    public async Task BarrierDoesNotWakeWhileAnAdmittedDeliveryIsStillInFlight()
+    {
+        var clock = new TurnClock();
+        var wakes = 0;
+        var barrier = new AgentResponseBarrier(7, ["AgentA", "AgentB"], TimeSpan.FromSeconds(1), clock,
+            new ActionCommand(() => Interlocked.Increment(ref wakes)));
+        var target = new Moq.Mock<IAgentTurnCoordinator>(Moq.MockBehavior.Strict);
+        var coordinator = new BarrierTurnCoordinator(target.Object, barrier);
+        target.Setup(x => x.Accept(Moq.It.Is<AgentActionMessage>(m => m.AgentId == "AgentB"))).Returns(true);
+        target.Setup(x => x.Accept(Moq.It.Is<AgentActionMessage>(m => m.AgentId == "AgentA"))).Returns(() =>
+        {
+            Assert.True(new TurnProxy("game", "AgentB", coordinator).Play(7));
+            Assert.False(barrier.Completion.IsCompleted);
+            Assert.Equal(0, Volatile.Read(ref wakes));
+            return true;
+        });
+
+        Assert.True(new TurnProxy("game", "AgentA", coordinator).Play(7));
+        Assert.True(await barrier.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, Volatile.Read(ref wakes));
     }
 
     [Fact]
