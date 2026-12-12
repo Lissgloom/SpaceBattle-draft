@@ -11,8 +11,10 @@ public sealed class StorageGameSession
     private readonly string _profileId;
     private List<StorageCommandLink>? _decodingReferences;
     private bool _migrating;
-    private bool _retired;
+    private Ownership _ownership;
     private bool _restoring;
+
+    private enum Ownership { Staged, Active, Retired, Aborted }
 
     private StorageGameSession(Scope scope, string profileId, IStorageProfile profile, long generation, InMemoryGameRepository repository)
     {
@@ -29,6 +31,13 @@ public sealed class StorageGameSession
     private InMemoryGameRepository Repository { get; }
 
     public static StorageGameSession Restore(byte[] snapshot, Scope parent)
+    {
+        var session = RestoreStaged(snapshot, parent);
+        session._ownership = Ownership.Active;
+        return session;
+    }
+
+    private static StorageGameSession RestoreStaged(byte[] snapshot, Scope parent)
     {
         ArgumentNullException.ThrowIfNull(parent);
         var model = StorageSnapshot.Read(snapshot);
@@ -76,6 +85,11 @@ public sealed class StorageGameSession
         }
     }
 
+    public int PendingCount
+    {
+        get { lock (_gate) return _pending.Count; }
+    }
+
     private PendingEntry Prepare(StorageCommandDescriptor descriptor)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
@@ -84,12 +98,22 @@ public sealed class StorageGameSession
         if (descriptor.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             throw new ArgumentException("The FIFO payload is required.", nameof(descriptor));
         var copy = descriptor with { Payload = descriptor.Payload.Clone() };
-        var link = new StorageCommandLink(copy.Id);
+        var link = new StorageCommandLink(copy.Id, ExecuteLinked);
         _links.Add(copy.Id, link);
         return new PendingEntry(copy, link);
     }
 
     private void Stage(StorageCommandDescriptor descriptor) => _pending.Enqueue(Prepare(descriptor));
+
+    private void ExecuteLinked(ICommand command)
+    {
+        lock (_gate)
+        {
+            CheckOwner();
+            if (_migrating) throw new InvalidOperationException("Cannot execute a link during transfer.");
+            command.Execute();
+        }
+    }
 
     private object ResolveLinkArgument(object[] args)
     {
@@ -149,7 +173,9 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            if (_migrating || _retired || !_pending.TryDequeue(out var entry)) return false;
+            if (_migrating || _ownership == Ownership.Retired) return false;
+            CheckOwner();
+            if (!_pending.TryDequeue(out var entry)) return false;
             _links.Remove(entry.Descriptor.Id);
             new InSeparateScopeCommand(entry.Command, Scope).Execute();
             return true;
@@ -165,7 +191,7 @@ public sealed class StorageGameSession
         }
     }
 
-    public StorageGameSession Transfer(Func<byte[], StorageGameSession> restoreAtDestination)
+    public StorageGameSession Transfer(Action<Func<Scope, StorageGameSession>> restoreAtDestination)
     {
         ArgumentNullException.ThrowIfNull(restoreAtDestination);
         byte[] snapshot;
@@ -179,20 +205,67 @@ public sealed class StorageGameSession
             _migrating = true;
         }
 
-        try
+        StorageGameSession? destination = null;
+        var accepting = true;
+        StorageGameSession PrepareDestination(Scope parent)
         {
-            var destination = restoreAtDestination(snapshot);
-            if (ReferenceEquals(destination, this)) throw new InvalidOperationException("Transfer needs a fresh session.");
             lock (_gate)
             {
-                foreach (var entry in _pending.Skip(prefix)) destination.Enqueue(entry.Descriptor);
-                _retired = true;
-                _pending.Clear();
-                _links.Clear();
+                if (!accepting || destination is not null)
+                    throw new InvalidOperationException("Only one destination may be prepared during transfer.");
+                return destination = RestoreStaged(snapshot, parent);
+            }
+        }
+
+        try
+        {
+            restoreAtDestination(PrepareDestination);
+            lock (_gate)
+            {
+                accepting = false;
+                if (destination is null) throw new InvalidOperationException("Transfer callback did not prepare a destination.");
+                lock (destination._gate)
+                {
+                    destination.AppendTail(_pending.Skip(prefix));
+                    _pending.Clear();
+                    _links.Clear();
+                    _ownership = Ownership.Retired;
+                    destination._ownership = Ownership.Active;
+                }
                 return destination;
             }
         }
-        finally { lock (_gate) _migrating = false; }
+        finally
+        {
+            lock (_gate)
+            {
+                accepting = false;
+                _migrating = false;
+                if (_ownership != Ownership.Retired && destination is not null) destination.Abort();
+            }
+        }
+    }
+
+    private void AppendTail(IEnumerable<PendingEntry> tail)
+    {
+        var batch = tail.Select(entry => Prepare(entry.Descriptor)).ToArray();
+        InScope(Scope, () =>
+        {
+            foreach (var entry in batch) Decode(entry);
+            return true;
+        });
+        _pending.EnsureCapacity(checked(_pending.Count + batch.Length));
+        foreach (var entry in batch) _pending.Enqueue(entry);
+    }
+
+    private void Abort()
+    {
+        lock (_gate)
+        {
+            _ownership = Ownership.Aborted;
+            _pending.Clear();
+            _links.Clear();
+        }
     }
 
     private byte[] Capture() => InScope(Scope, () =>
@@ -231,7 +304,7 @@ public sealed class StorageGameSession
 
     private void CheckOwner()
     {
-        if (_retired) throw new InvalidOperationException("The source session has been retired.");
+        if (_ownership != Ownership.Active) throw new InvalidOperationException($"The session cannot act as owner: {_ownership}.");
     }
 
     private static T InScope<T>(Scope scope, Func<T> action)

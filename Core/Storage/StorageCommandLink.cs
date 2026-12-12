@@ -2,11 +2,17 @@ namespace SpaceBattle.Lib;
 
 public sealed class StorageCommandLink : ICommand
 {
-    internal StorageCommandLink(Guid id) => Id = id;
+    private readonly Action<ICommand> _execute;
+
+    internal StorageCommandLink(Guid id, Action<ICommand> execute)
+    {
+        Id = id;
+        _execute = execute;
+    }
     public Guid Id { get; }
     internal ICommand? Target { private get; set; }
 
-    public void Execute() => (Target ?? throw new InvalidOperationException("Command has not been restored.")).Execute();
+    public void Execute() => _execute(Target ?? throw new InvalidOperationException("Command has not been restored."));
 }
 
 public sealed class StorageDetachedCommandReference;

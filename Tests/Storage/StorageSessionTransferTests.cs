@@ -129,10 +129,10 @@ public sealed class StorageSessionTransferTests : IocFixture
     {
         var parent = LinkParent();
         var source = EmptyLinkSession(parent);
-        source.Transfer(bytes =>
+        source.Transfer(prepare =>
         {
             Assert.Throws<InvalidOperationException>(() => source.DetachCommandLink("actor", "active"));
-            return StorageGameSession.Restore(bytes, parent);
+            prepare(parent);
         });
         Assert.Throws<InvalidOperationException>(() => source.DetachCommandLink("actor", "active"));
         var other = StorageGameSession.Restore(Seed(), Parent(1));
@@ -236,13 +236,16 @@ public sealed class StorageSessionTransferTests : IocFixture
         var source = StorageGameSession.Restore(Seed(), Parent(1));
         var targetParent = Parent(10);
         var thread = Environment.CurrentManagedThreadId;
-        var destination = source.Transfer(bytes => OnWorker(() =>
+        var destination = source.Transfer(prepare => OnWorker(() =>
         {
             Assert.NotEqual(thread, Environment.CurrentManagedThreadId);
             Assert.False(source.TryExecuteNext());
-            Assert.Throws<InvalidOperationException>(() => source.Transfer(_ => source));
+            Assert.Throws<InvalidOperationException>(() => source.Transfer(_ => { }));
             Enqueue(source, 3);
-            return StorageGameSession.Restore(bytes, targetParent);
+            var staged = prepare(targetParent);
+            Assert.Throws<InvalidOperationException>(() => staged.TryExecuteNext());
+            Assert.Throws<InvalidOperationException>(() => prepare(targetParent));
+            return staged;
         }));
 
         Assert.False(source.TryExecuteNext());
@@ -258,16 +261,83 @@ public sealed class StorageSessionTransferTests : IocFixture
     public void RestoreFailureLeavesSourceReadyWithBothOriginalAndBufferedCommands()
     {
         var source = StorageGameSession.Restore(Seed(), Parent(1));
-        Assert.Throws<InvalidOperationException>(() => source.Transfer(_ => source));
-        Assert.Throws<KeyNotFoundException>(() => source.Transfer(bytes =>
+        Assert.Throws<InvalidOperationException>(() => source.Transfer(_ => { }));
+        Assert.Throws<KeyNotFoundException>(() => source.Transfer(prepare =>
         {
             Enqueue(source, 3);
-            return StorageGameSession.Restore(bytes, new Scope());
+            prepare(new Scope());
         }));
         Assert.True(source.TryExecuteNext());
         Assert.Equal(7, Value(source));
         Assert.True(source.TryExecuteNext());
         Assert.Equal(10, Value(source));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedCutoverPermanentlyAbortsEvenAnEscapedDestination(bool failCallback)
+    {
+        var source = StorageGameSession.Restore(Seed(), Parent(1));
+        var decoded = new List<int>();
+        var failure = new InvalidOperationException("cutover rejected");
+        var parent = Parent(10, amount =>
+        {
+            decoded.Add(amount);
+            if (amount == 4) throw failure;
+        });
+        StorageGameSession escaped = null!;
+        StorageCommandLink link = null!;
+        Func<Scope, StorageGameSession> savedPrepare = null!;
+        var prefixId = JsonSerializer.Deserialize<StorageSnapshot>(source.Save())!.Pending[0].Id;
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => source.Transfer(prepare =>
+        {
+            savedPrepare = prepare;
+            escaped = prepare(parent);
+            new InSeparateScopeCommand(new ActionCommand(() =>
+                link = IoC.Resolve<StorageCommandLink>("Storage.CommandLink", prefixId)), escaped.Scope).Execute();
+            Assert.Contains("Staged", Assert.Throws<InvalidOperationException>(link.Execute).Message);
+            Assert.Equal(1, escaped.PendingCount);
+            Enqueue(source, 3);
+            Enqueue(source, 4);
+            Assert.False(source.TryExecuteNext());
+            if (failCallback) throw failure;
+        })));
+
+        Assert.Equal(failCallback ? new[] { 2 } : [2, 3, 4], decoded);
+        Assert.Equal(0, escaped.PendingCount);
+        Assert.Contains("Aborted", Assert.Throws<InvalidOperationException>(() => escaped.TryExecuteNext()).Message);
+        Assert.Contains("Aborted", Assert.Throws<InvalidOperationException>(link.Execute).Message);
+        Assert.Throws<InvalidOperationException>(() => escaped.Transfer(_ => { }));
+        Assert.Throws<InvalidOperationException>(() => savedPrepare(parent));
+        Assert.Equal(5, Value(escaped));
+        Assert.Equal(3, source.PendingCount);
+        Assert.True(source.TryExecuteNext());
+        Assert.Equal(7, Value(source));
+        Assert.True(source.TryExecuteNext());
+        Assert.Equal(10, Value(source));
+        Assert.True(source.TryExecuteNext());
+        Assert.Equal(14, Value(source));
+        Assert.False(source.TryExecuteNext());
+    }
+
+    [Fact]
+    public void SourceLinkCannotExecuteDuringTransferOrAfterRetirement()
+    {
+        var parent = LinkParent();
+        var source = EmptyLinkSession(parent);
+        var queued = new StorageCommandDescriptor("step", JsonSerializer.SerializeToElement(0));
+        source.Enqueue(queued);
+        StorageCommandLink link = null!;
+        new InSeparateScopeCommand(new ActionCommand(() =>
+            link = IoC.Resolve<StorageCommandLink>("Storage.CommandLink", queued.Id)), source.Scope).Execute();
+        var destination = source.Transfer(prepare =>
+        {
+            Assert.Throws<InvalidOperationException>(link.Execute);
+            prepare(parent);
+        });
+        Assert.Throws<InvalidOperationException>(link.Execute);
+        Assert.True(destination.TryExecuteNext());
     }
 
     [Theory]
@@ -301,15 +371,15 @@ public sealed class StorageSessionTransferTests : IocFixture
          new("target", [new("count", "int", JsonSerializer.SerializeToElement(5))])],
         [new("increment", JsonSerializer.SerializeToElement(new Increment("actor", 2)))]));
 
-    private static Scope Parent(int scale)
+    private static Scope Parent(int scale, Action<int>? onDecode = null)
     {
         var scope = new Scope(IoC.Resolve<Scope>("Scopes.Current"));
         new InSeparateScopeCommand(new ActionCommand(() => IoC.Resolve<ICommand>("IoC.Register",
-            "Storage.Profiles.battle-v1", _ => new Profile(scale)).Execute()), scope).Execute();
+            "Storage.Profiles.battle-v1", _ => new Profile(scale, onDecode)).Execute()), scope).Execute();
         return scope;
     }
 
-    private sealed class Profile(int scale) : IStorageProfile
+    private sealed class Profile(int scale, Action<int>? onDecode) : IStorageProfile
     {
         public IReadOnlyDictionary<string, string> GetProperties(string id) => id == "target"
             ? new Dictionary<string, string> { ["count"] = "int" }
@@ -319,7 +389,7 @@ public sealed class StorageSessionTransferTests : IocFixture
         {
             ["Storage.Values.int"] = _ => new CounterCodec(),
             ["Storage.Values.reference"] = _ => new ReferenceCodec(),
-            ["Storage.Commands.increment"] = _ => new IncrementCodec(),
+            ["Storage.Commands.increment"] = _ => new IncrementCodec(onDecode),
             ["Storage.Test.Scale"] = _ => scale
         }).Execute();
     }
@@ -339,11 +409,12 @@ public sealed class StorageSessionTransferTests : IocFixture
 
     private sealed record Increment(string Id, int Amount);
 
-    private sealed class IncrementCodec : IStorageCommandCodec
+    private sealed class IncrementCodec(Action<int>? onDecode) : IStorageCommandCodec
     {
         public ICommand Decode(JsonElement payload, IGameEntityReader entities)
         {
             var data = payload.Deserialize<Increment>()!;
+            onDecode?.Invoke(data.Amount);
             var target = (IGameItem)entities.Retrieve(data.Id).GetProperty("link");
             return new ActionCommand(() => target.SetProperty("count", (int)target.GetProperty("count") + data.Amount * IoC.Resolve<int>("Storage.Test.Scale")));
         }
