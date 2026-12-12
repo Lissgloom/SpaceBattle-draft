@@ -6,6 +6,33 @@ namespace SpaceBattle.Tests;
 public class FuelBoundaryTests : IocFixture
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TransactionalMacroUsesTheDevContractInEitherRegistrationOrder(bool devFirst)
+    {
+        ICommand dev = new RegisterIoCDependencyTransactionalMacroCommand();
+        ICommand fuel = new RegisterIoCDependencyFuelCommand();
+        (devFirst ? dev : fuel).Execute();
+        (devFirst ? fuel : dev).Execute();
+
+        const string key = "Commands.TransactionalMacro";
+        var step = new Mock<ITransactionalOperation>(MockBehavior.Strict);
+        step.Setup(x => x.Apply(It.IsAny<ITransactionContext>()));
+        var plan = new[] { step.Object };
+        Assert.IsType<TransactionalMacroCommand>(IoC.Resolve<ICommand>(key, (object)plan)).Execute();
+        Assert.IsType<TransactionalMacroCommand>(IoC.Resolve<ICommand>(key, (object)Array.Empty<ITransactionalOperation>())).Execute();
+        step.Verify(x => x.Apply(It.IsAny<ITransactionContext>()), Times.Once);
+        foreach (var invalid in new object[][] { [], [plan, plan], ["wrong"], [null!] })
+        {
+            var expected = Assert.Throws<ArgumentException>(() => RegisterIoCDependencyTransactionalMacroCommand.Create(invalid));
+            var actual = Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>(key, invalid));
+            Assert.Contains(key, actual.Message);
+            Assert.Equal(expected.Message, actual.Message);
+            Assert.Equal(expected.ParamName, actual.ParamName);
+        }
+    }
+
+    [Theory]
     [InlineData(-1, 0)]
     [InlineData(0, -1)]
     [InlineData(0, 1)]

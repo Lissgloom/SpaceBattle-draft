@@ -9,8 +9,7 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
             ["Commands.CheckFuel"] = args => new CheckFuelCommand(IoC.Resolve<IFuelCheckable>("Adapters.IFuelCheckable", Target(args, "Commands.CheckFuel"))),
             ["Commands.BurnFuel"] = args => new BurnFuelCommand(IoC.Resolve<IFuelBurnable>("Adapters.IFuelBurnable", Target(args, "Commands.BurnFuel"))),
             ["Commands.Refuel"] = args => new RefuelCommand(IoC.Resolve<IRefuelable>("Adapters.IRefuelable", Target(args, "Commands.Refuel"))),
-            ["Commands.TransactionalMacro"] = args => new TransactionalMacroCommand(args is [IEnumerable<ITransactionalOperation> operations]
-                ? operations : throw new ArgumentException("Commands.TransactionalMacro expects one operation sequence.", nameof(args))),
+            [RegisterIoCDependencyTransactionalMacroCommand.Key] = RegisterIoCDependencyTransactionalMacroCommand.Create,
             ["Specs.MoveWithFuel"] = args => args is []
                 ? new[] { "Fuel.Transaction.Check", "Fuel.Transaction.Burn", "Fuel.Transaction.Move" }
                 : throw new ArgumentException("Specs.MoveWithFuel expects no arguments.", nameof(args)),
@@ -49,7 +48,7 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
                 var target = Target(args, "Macro.MoveWithFuel");
                 var operations = IoC.Resolve<string[]>("Specs.MoveWithFuel")
                     .Select(key => IoC.Resolve<ITransactionalOperation>(key, target)).ToArray();
-                return IoC.Resolve<ICommand>("Commands.TransactionalMacro", (object)operations);
+                return IoC.Resolve<ICommand>(RegisterIoCDependencyTransactionalMacroCommand.Key, (object)operations);
             }
         }).Execute();
     }
