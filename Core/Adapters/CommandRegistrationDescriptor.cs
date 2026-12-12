@@ -18,11 +18,13 @@ public sealed class CommandRegistrationDescriptor
         var call = System.Linq.Expressions.Expression.Call(System.Linq.Expressions.Expression.Constant(factory), create, item);
         return System.Linq.Expressions.Expression.Lambda<Func<object[], object>>(System.Linq.Expressions.Expression.Convert(call, typeof(object)), args).Compile();
     }
-    public Func<object[], object> CompileCommandFactoryStrategy()
+    public Func<object[], object> CompileCommandFactoryStrategy() => CompileCommandFactoryStrategy(QualifiedAdapterDependencyName);
+
+    internal Func<object[], object> CompileCommandFactoryStrategy(string adapterKey)
     {
         var args = System.Linq.Expressions.Expression.Parameter(typeof(object[]), "args");
         var resolve = typeof(IoC).GetMethods().Single(m => m.Name == "Resolve" && m.GetParameters().Length == 2).MakeGenericMethod(InterfaceType);
-        var adapter = System.Linq.Expressions.Expression.Call(resolve, System.Linq.Expressions.Expression.Constant(QualifiedAdapterDependencyName), args);
+        var adapter = System.Linq.Expressions.Expression.Call(resolve, System.Linq.Expressions.Expression.Constant(adapterKey), args);
         var command = System.Linq.Expressions.Expression.New(CommandType.GetConstructor([InterfaceType])!, adapter);
         var validate = System.Linq.Expressions.Expression.Call(typeof(CommandRegistrationDescriptor).GetMethod(nameof(RequireItem))!, args);
         return System.Linq.Expressions.Expression.Lambda<Func<object[], object>>(

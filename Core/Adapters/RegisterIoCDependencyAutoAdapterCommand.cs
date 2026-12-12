@@ -35,6 +35,7 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
         ArgumentNullException.ThrowIfNull(descriptors);
         var plan = new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal);
         var interfaces = new HashSet<Type>();
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var descriptor in descriptors)
         {
             ArgumentNullException.ThrowIfNull(descriptor);
@@ -45,14 +46,17 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
                 var adapter = descriptor.CompileAdapterFactoryStrategy();
                 Add(descriptor.QualifiedAdapterDependencyName, adapter);
                 Add(descriptor.AdapterDependencyName, adapter);
+                aliases.Add(descriptor.AdapterDependencyName, descriptor.QualifiedAdapterDependencyName);
             }
 
-            var command = descriptor.CompileCommandFactoryStrategy();
+            var command = _conflictPolicy == AutoAdapterConflictPolicy.SkipExisting
+                ? descriptor.CompileCommandFactoryStrategy(descriptor.AdapterDependencyName)
+                : descriptor.CompileCommandFactoryStrategy();
             Add(descriptor.QualifiedCommandDependencyName, command);
             Add(descriptor.CommandDependencyName, command);
         }
 
-        AutoAdapterScopePublication.Publish(plan, _conflictPolicy);
+        AutoAdapterScopePublication.Publish(plan, aliases, _conflictPolicy);
 
         void Add(string key, Func<object[], object> strategy)
         {

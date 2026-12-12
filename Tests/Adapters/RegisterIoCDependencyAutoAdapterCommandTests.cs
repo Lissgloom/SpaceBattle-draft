@@ -69,6 +69,26 @@ public class RegisterIoCDependencyAutoAdapterCommandTests : IocFixture
         Assert.True(scope.ContainsLocalKey(descriptor.AdapterDependencyName));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShortManualAdapterDrivesBothCommandKeysInEitherRegistrationOrder(bool manualFirst)
+    {
+        var moving = new Moq.Mock<IMoving>();
+        moving.SetupGet(x => x.Position).Returns(new Point(2, 3));
+        moving.SetupGet(x => x.Velocity).Returns(new Vector(5, 7));
+        var descriptor = new CommandRegistrationDescriptor(typeof(AdapterTestMoveCommand), typeof(IMoving));
+        void Manual() => IoC.Resolve<ICommand>("IoC.Register", descriptor.AdapterDependencyName, (object[] _) => moving.Object).Execute();
+        if (manualFirst) Manual();
+        new RegisterIoCDependencyAutoAdapterCommand([], AutoAdapterConflictPolicy.SkipExisting).Register([descriptor]);
+        if (!manualFirst) Manual();
+        var item = new GameItem();
+        Assert.Same(moving.Object, IoC.Resolve<IMoving>(descriptor.QualifiedAdapterDependencyName, item));
+        IoC.Resolve<ICommand>(descriptor.CommandDependencyName, item).Execute();
+        IoC.Resolve<ICommand>(descriptor.QualifiedCommandDependencyName, item).Execute();
+        moving.VerifySet(x => x.Position = new Point(7, 10), Moq.Times.Exactly(2));
+    }
+
     [Fact]
     public void AdapterCommandsFollowSharedArchitectureContract()
     {
