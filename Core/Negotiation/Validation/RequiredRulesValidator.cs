@@ -21,5 +21,3 @@ public sealed class RequiredRulesValidator : IRuleValidator
         return errors.Count == 0 ? ValidationResult.Valid : ValidationResult.Failed(errors);
     }
 }
-
-

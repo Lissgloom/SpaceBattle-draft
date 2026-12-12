@@ -10,5 +10,3 @@ public sealed class ParseRulesCommand : ICommand
 
     public void Execute() => _task.SetResult(_task.Parser.Parse(_task.Text));
 }
-
-

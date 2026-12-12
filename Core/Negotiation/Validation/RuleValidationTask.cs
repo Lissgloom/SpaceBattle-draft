@@ -16,5 +16,3 @@ public sealed class RuleValidationTask : IRuleValidationTask
 
     public void SetResult(ValidationResult result) => Result = result;
 }
-
-

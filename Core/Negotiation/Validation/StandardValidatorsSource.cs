@@ -14,5 +14,3 @@ public sealed class StandardValidatorsSource : IRuleValidatorSource
         yield return new WeaponRequiredValidator();
     }
 }
-
-

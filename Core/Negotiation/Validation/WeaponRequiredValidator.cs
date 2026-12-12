@@ -12,5 +12,3 @@ public sealed class WeaponRequiredValidator : IRuleValidator
         return ValidationResult.Valid;
     }
 }
-
-

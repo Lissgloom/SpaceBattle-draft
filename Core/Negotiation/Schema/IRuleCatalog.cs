@@ -8,5 +8,3 @@ public interface IRuleCatalog
     IReadOnlyCollection<RuleDefinition> All { get; }
     bool TryFind(string key, out RuleDefinition? definition);
 }
-
-

@@ -14,5 +14,3 @@ public sealed class RuleParseTask : IRuleParseTask
 
     public void SetResult(ParseResult result) => Result = result;
 }
-
-

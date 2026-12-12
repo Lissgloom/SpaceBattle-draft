@@ -4,5 +4,3 @@ public interface IRuleTextParser
 {
     ParseResult Parse(string? text);
 }
-
-

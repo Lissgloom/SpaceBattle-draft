@@ -93,6 +93,63 @@ public sealed class RuleAgreementTests : IocFixture
     }
 
     [Fact]
+    public async Task SchemaUpdateWaitsForConfirmedRevisionPublication()
+    {
+        var original = new RuleSetBuilder().Build(1);
+        var revised = new RuleSetBuilder().Build(2);
+        using var publishing = new ManualResetEventSlim();
+        using var updating = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(5);
+        var validator = new Moq.Mock<IRuleValidator>(Moq.MockBehavior.Strict);
+        validator.Setup(x => x.Validate(original)).Returns(ValidationResult.Valid);
+        var publicationFinished = 0;
+        validator.Setup(x => x.Validate(revised)).Returns(() =>
+        {
+            Assert.Equal(1, Volatile.Read(ref publicationFinished));
+            return ValidationResult.Valid;
+        });
+        var manager = new RuleVersionManager(original, validator.Object);
+        manager.Confirm(1);
+        var context = new Moq.Mock<IRuleActivationContext>(Moq.MockBehavior.Strict);
+        context.SetupGet(x => x.Admission).Returns(manager);
+        context.SetupGet(x => x.ExpectedVersion).Returns(1);
+        context.Setup(x => x.Publish(Moq.It.IsAny<RuleSet>(), Moq.It.IsAny<IReadOnlyGameItem>()))
+            .Callback<RuleSet, IReadOnlyGameItem>((rules, adapter) =>
+            {
+                publishing.Set();
+                Assert.True(release.Wait(timeout));
+                Assert.Same(original, rules);
+                Assert.Equal(original.SchemaVersion, Assert.IsType<int>(adapter.GetProperty("SchemaVersion")));
+                Assert.Same(original, manager.Current.Schema);
+                Assert.True(manager.Current.IsConfirmed);
+                Volatile.Write(ref publicationFinished, 1);
+            });
+
+        var apply = Task.Run(new ApplyConfirmedRulesCommand(context.Object).Execute);
+        var update = Task.Run(() =>
+        {
+            Assert.True(publishing.Wait(timeout));
+            updating.Set();
+            manager.UpdateSchema(revised);
+        });
+        try
+        {
+            Assert.True(updating.Wait(timeout));
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(apply, update).WaitAsync(timeout);
+        }
+
+        context.Verify(x => x.Publish(original, Moq.It.IsAny<IReadOnlyGameItem>()), Moq.Times.Once);
+        Assert.Same(revised, manager.Current.Schema);
+        Assert.Equal(2, manager.Current.Version);
+        Assert.False(manager.Current.IsConfirmed);
+    }
+
+    [Fact]
     public void ActivationRequiresAdmissionAndPublishesOnlyInCapturedGameScope()
     {
         ArchitectureContractAssert.GameCommand<ApplyConfirmedRulesCommand>();

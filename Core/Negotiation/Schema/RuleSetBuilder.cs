@@ -18,5 +18,3 @@ public sealed class RuleSetBuilder
 
     public RuleSet Build(int schemaVersion) => new(schemaVersion, _values);
 }
-
-

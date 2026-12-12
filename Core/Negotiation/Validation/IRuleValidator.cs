@@ -6,5 +6,3 @@ public interface IRuleValidator
 {
     ValidationResult Validate(RuleSet ruleSet);
 }
-
-

@@ -7,5 +7,3 @@ public interface IRuleValidatorSource
 {
     IEnumerable<IRuleValidator> Create(IRuleCatalog catalog);
 }
-
-

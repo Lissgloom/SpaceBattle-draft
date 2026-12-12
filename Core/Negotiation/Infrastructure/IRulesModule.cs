@@ -15,5 +15,3 @@ internal static class RuleModuleFactory
         ? create(value)
         : throw new ArgumentException($"Expected one non-null {typeof(T).Name} argument.", nameof(args));
 }
-
-

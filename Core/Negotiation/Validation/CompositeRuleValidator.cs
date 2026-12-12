@@ -26,5 +26,3 @@ public sealed class CompositeRuleValidator : IRuleValidator
         return errors.Count == 0 ? ValidationResult.Valid : ValidationResult.Failed(errors);
     }
 }
-
-

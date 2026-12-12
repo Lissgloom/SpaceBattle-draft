@@ -16,5 +16,3 @@ public sealed class ValidateRulesCommand : ICommand
             : _task.Validator.Validate(ruleSet));
     }
 }
-
-

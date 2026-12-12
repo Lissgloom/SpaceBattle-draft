@@ -14,5 +14,3 @@ public sealed class CheckedRules
         Validation = validation;
     }
 }
-
-

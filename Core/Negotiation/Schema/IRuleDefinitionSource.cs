@@ -6,5 +6,3 @@ public interface IRuleDefinitionSource
 {
     IEnumerable<RuleDefinition> Definitions { get; }
 }
-
-

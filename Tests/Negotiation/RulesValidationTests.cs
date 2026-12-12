@@ -347,5 +347,3 @@ public class RulesValidationTests
         Assert.False(task.Result!.IsValid);
     }
 }
-
-

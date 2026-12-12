@@ -6,5 +6,3 @@ public interface IRuleParseTask
     IRuleTextParser Parser { get; }
     void SetResult(ParseResult result);
 }
-
-

@@ -33,5 +33,3 @@ public sealed class ParseAndValidateTask : IRuleParseTask, IRuleValidationTask
             ? new CheckedRules(null, ValidationResult.Failed(_parse.Errors))
             : new CheckedRules(RuleSet, _validation ?? ValidationResult.Failed(new[] { "Validation was not executed" }));
 }
-
-

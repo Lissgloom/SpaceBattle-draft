@@ -8,5 +8,3 @@ public interface IRuleValidationTask
     IRuleValidator Validator { get; }
     void SetResult(ValidationResult result);
 }
-
-

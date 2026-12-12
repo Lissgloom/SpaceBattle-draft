@@ -17,5 +17,3 @@ public sealed class SchemaVersionValidator : IRuleValidator
                 $"Unsupported schema version {ruleSet.SchemaVersion}, expected {_catalog.SchemaVersion}"
             });
 }
-
-
