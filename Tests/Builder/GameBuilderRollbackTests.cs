@@ -102,6 +102,41 @@ public sealed class GameBuilderRollbackTests : IocFixture
     }
 
     [Fact]
+    public void LaterOrdinaryStageCannotObserveOrPublishStagedEntities()
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var parent = IoC.Resolve<Scope>("Scopes.Current");
+        var blueprint = new GameSessionBlueprint("session", [new("entity", new Dictionary<string, object>())],
+            new Dictionary<string, string[]>(), 10);
+        var priorScope = new Scope();
+        var priorStore = new InMemorySessionEntityStore();
+        var priorQueue = new Mock<ICommandContainer>().Object;
+        var context = IoC.Resolve<IGameSessionContext>("Game.Session.Context.Create", blueprint);
+        context.Scope = priorScope;
+        context.Repository = priorStore;
+        context.CommandQueue = priorQueue;
+        var store = new Mock<ISessionEntityStore>(MockBehavior.Strict);
+        var failure = new InvalidOperationException("Late stage failed.");
+        Register("Game.Session.Context.Create", _ => context);
+        Register("Game.Session.CreateCommandQueue", _ => new Mock<ICommandContainer>().Object);
+        Register("Game.Session.WrapReceiver", _ => new Mock<ICommandReceiver>().Object);
+        Register("Game.Repository.Create", _ => store.Object);
+        Register("Test.LateStage", _ => new ActionCommand(() =>
+        {
+            Assert.NotSame(parent, IoC.Resolve<Scope>("Scopes.Current"));
+            store.VerifyNoOtherCalls();
+            throw failure;
+        }));
+        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default").AddStep("Test.LateStage");
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => builder.Build(blueprint)));
+        store.VerifyNoOtherCalls();
+        Assert.Same(parent, IoC.Resolve<Scope>("Scopes.Current"));
+        Assert.Same(priorScope, context.Scope);
+        Assert.Same(priorStore, context.Repository);
+        Assert.Same(priorQueue, context.CommandQueue);
+    }
+
+    [Fact]
     public void StandalonePopulationUsesTransactionAndDelegatesAreRequired()
     {
         var target = new Mock<ISessionEntitiesBuildable>();
@@ -110,6 +145,18 @@ public sealed class GameBuilderRollbackTests : IocFixture
         Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore(null!, _ => { }, _ => new GameItem()));
         Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore((_, _) => { }, null!, _ => new GameItem()));
         Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore((_, _) => { }, _ => { }, null!));
+    }
+
+    [Fact]
+    public void StandalonePopulationPublishesToTheConfiguredStore()
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var blueprint = new GameSessionBlueprint("session", [new("entity", new Dictionary<string, object>())],
+            new Dictionary<string, string[]>(), 10);
+        var context = IoC.Resolve<IGameSessionContext>("Game.Session.Context.Create", blueprint);
+        context.Repository = new InMemorySessionEntityStore();
+        new PopulateSessionEntitiesBuildCommand(new SessionEntitiesStageFactory(context)).Execute();
+        Assert.NotNull(context.Repository.Retrieve("entity"));
     }
 
     private static void Register(string key, Func<object[], object> factory) =>

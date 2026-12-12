@@ -19,14 +19,16 @@ public sealed class CommandDrivenGameSessionBuilder : IGameSessionBuilder
             {
                 new TransactionalMacroCommand([new BuildOperation(transaction =>
                 {
+                    var build = new SessionBuildTransaction(transaction);
                     var commands = _steps.Select(key => IoC.Resolve<ICommand>(key, context)).ToArray();
                     var stages = commands.Select(command => new ActionCommand(() =>
                     {
-                        if (command is ITransactionalOperation operation) operation.Apply(transaction);
+                        if (command is ITransactionalOperation operation) operation.Apply(build);
                         else command.Execute();
                     })).ToArray();
                     IoC.Resolve<ICommand>("GameBuilder.Commands.Macro", (object)stages).Execute();
                     result = new GameSessionResult(context);
+                    build.Publish();
                 })]).Execute();
             }), context.Scope).Execute();
             return result;

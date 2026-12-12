@@ -10,15 +10,21 @@ public sealed class SessionEntitiesStageFactory : ISessionEntitiesBuildable
         {
             var item = IoC.Resolve<IGameItem>("Game.Items.Create", entity.Properties);
             var id = entity.EntityId;
-            IGameItem? previous;
-            try { previous = store.Retrieve(id); }
-            catch (KeyNotFoundException) { previous = null; }
-            transaction.OnRollback(() =>
-            {
-                if (previous is null) store.Remove(id);
-                else store.Save(id, previous);
-            });
-            store.Save(id, item);
+            if (transaction is SessionBuildTransaction build) build.Stage(() => Save(store, id, item, transaction));
+            else Save(store, id, item, transaction);
         }
+    }
+
+    private static void Save(ISessionEntityStore store, string id, IGameItem item, ITransactionContext transaction)
+    {
+        IGameItem? previous;
+        try { previous = store.Retrieve(id); }
+        catch (KeyNotFoundException) { previous = null; }
+        transaction.OnRollback(() =>
+        {
+            if (previous is null) store.Remove(id);
+            else store.Save(id, previous);
+        });
+        store.Save(id, item);
     }
 }
