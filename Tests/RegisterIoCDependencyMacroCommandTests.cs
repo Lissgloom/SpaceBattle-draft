@@ -21,6 +21,15 @@ public class RegisterIoCDependencyMacroCommandTests : IocFixture
     }
 
     [Fact]
+    public void TransactionalMacroReportsItsKeyForInvalidArguments()
+    {
+        new RegisterIoCDependencyTransactionalMacroCommand().Execute();
+        var error = Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Commands.TransactionalMacro", "invalid"));
+        Assert.Contains("Commands.TransactionalMacro", error.Message);
+        Assert.Equal("args", error.ParamName);
+    }
+
+    [Fact]
     public void ResolvedStrategy_ShouldThrow_WhenArgsMissingOrWrongType()
     {
         new RegisterIoCDependencyMacroCommand().Execute();

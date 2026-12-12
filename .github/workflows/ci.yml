@@ -9,7 +9,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
 
     steps:
       - name: Checkout code
@@ -58,11 +57,28 @@ jobs:
           output: "both"
           thresholds: "70 90"
 
+      - name: Upload coverage Markdown
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-markdown
+          path: code-coverage-results.md
+          if-no-files-found: error
+
+  coverage-comment:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    if: ${{ always() && github.event_name == 'pull_request' && needs.build-and-test.result == 'success' }}
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download coverage Markdown
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-markdown
+
       - name: Add Coverage Comment to PR
-        if: ${{ !cancelled() && steps.coverage-summary.outcome == 'success' }}
         uses: marocchino/sticky-pull-request-comment@v2
         with:
           recreate: true
           path: code-coverage-results.md
           header: code-coverage
-          

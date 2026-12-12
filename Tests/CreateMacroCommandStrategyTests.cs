@@ -68,6 +68,14 @@ public class CreateMacroCommandStrategyTests : IocFixture
     }
 
     [Fact]
+    public void ResolveRejectsExtraArgumentsWithoutInvokingFactories()
+    {
+        Register("Specs.Test", _ => throw new InvalidOperationException("Specification must not be resolved."));
+        Register("Commands.Step", _ => throw new InvalidOperationException("Step must not be built."));
+        Assert.Throws<ArgumentException>(() => new CreateMacroCommandStrategy("Specs.Test").Resolve(new object(), new object()));
+    }
+
+    [Fact]
     public void Resolve_ShouldThrow_WhenSpecOrInnerCommandMissing()
     {
         var target = new Mock<IGameItem>().Object;

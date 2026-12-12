@@ -8,7 +8,7 @@ public sealed class CreateMacroCommandStrategy
     public ICommand Resolve(params object[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (args.Length == 0 || args[0] is null) throw new ArgumentException("Expected target.");
+        if (args.Length != 1 || args[0] is null) throw new ArgumentException("Expected exactly one target.");
         var scope = IoC.Resolve<Scope>("Scopes.Current");
         if (scope.MacroPath is { } active) return Build(active, args[0]);
         var pinned = scope.PinForMacro();

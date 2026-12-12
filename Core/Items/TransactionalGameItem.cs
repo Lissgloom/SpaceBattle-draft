@@ -48,8 +48,20 @@ public sealed class TransactionalGameItem : IGameItem
         ArgumentNullException.ThrowIfNull(command);
         if (_current is not null)
             throw new InvalidOperationException("A coordinated action must own the root property transaction.");
-        using var transaction = BeginTransaction();
-        TransactionCoordinator.Execute(context => TransactionCoordinator.Apply(command, context), transaction.Commit);
+        var transaction = BeginTransaction();
+        try
+        {
+            TransactionCoordinator.Execute(context => TransactionCoordinator.Apply(command, context), () =>
+            {
+                if (!ReferenceEquals(_current, transaction))
+                    throw new InvalidOperationException("The coordinated action left a nested transaction open.");
+                transaction.Commit();
+            });
+        }
+        finally
+        {
+            while (_current is { } frame) Discard(frame);
+        }
     }
 
     private void Finish(Frame frame, bool commit)
@@ -68,10 +80,15 @@ public sealed class TransactionalGameItem : IGameItem
         }
         finally
         {
-            _current = frame.Parent;
-            frame.Changes.Clear();
-            frame.Completed = true;
+            Discard(frame);
         }
+    }
+
+    private void Discard(Frame frame)
+    {
+        _current = frame.Parent;
+        frame.Changes.Clear();
+        frame.Completed = true;
     }
 
     private sealed class Frame(TransactionalGameItem owner, long id, Frame? parent) : IGameItemTransaction

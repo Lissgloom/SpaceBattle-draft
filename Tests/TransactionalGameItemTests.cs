@@ -74,6 +74,68 @@ public sealed class TransactionalGameItemTests
     }
 
     [Fact]
+    public void ReturningWithOpenDescendantsCompensatesWithoutPublishing()
+    {
+        var basic = new GameItem(new Dictionary<string, object> { ["value"] = 1 });
+        var atomic = new Mock<IAtomicGameItem>(MockBehavior.Strict);
+        atomic.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback((IReadOnlyDictionary<string, object> changes) => basic.Publish(changes));
+        var item = new TransactionalGameItem(atomic.Object);
+        var order = new List<int>();
+        IGameItemTransaction child = null!;
+        IGameItemTransaction grandchild = null!;
+        var command = new TransactionalMacroCommand([new Operation(context =>
+        {
+            context.OnRollback(() => order.Add(1));
+            context.OnRollback(() => order.Add(2));
+            child = item.BeginTransaction();
+            grandchild = item.BeginTransaction();
+            item.SetProperty("value", 2);
+        })]);
+
+        Assert.Contains("nested transaction", Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(command)).Message);
+        Assert.Equal([2, 1], order);
+        atomic.Verify(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()), Times.Never);
+        Assert.Equal(1, basic.GetProperty("value"));
+        child.Dispose();
+        grandchild.Dispose();
+        item.ExecuteInTransaction(new ActionCommand(() => item.SetProperty("value", 3)));
+        Assert.Equal(3, basic.GetProperty("value"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThrowingWithOpenDescendantsPreservesOriginalAndCompensationErrors(bool failCompensation)
+    {
+        var basic = new GameItem(new Dictionary<string, object> { ["value"] = 1 });
+        var item = new TransactionalGameItem(basic);
+        var original = new InvalidOperationException("operation");
+        var compensation = new NotSupportedException("compensation");
+        var command = new TransactionalMacroCommand([new Operation(context =>
+        {
+            context.OnRollback(() =>
+            {
+                item.BeginTransaction();
+                item.SetProperty("value", 3);
+                if (failCompensation) throw compensation;
+            });
+            item.BeginTransaction();
+            item.SetProperty("value", 2);
+            throw original;
+        })]);
+
+        if (failCompensation)
+            Assert.Collection(Assert.Throws<AggregateException>(() => item.ExecuteInTransaction(command)).InnerExceptions,
+                error => Assert.Same(original, error), error => Assert.Same(compensation, error));
+        else
+            Assert.Same(original, Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(command)));
+        Assert.Equal(1, basic.GetProperty("value"));
+        item.ExecuteInTransaction(new ActionCommand(() => item.SetProperty("value", 4)));
+        Assert.Equal(4, basic.GetProperty("value"));
+    }
+
+    [Fact]
     public void FailedAtomicPublicationLeavesAllPropertiesUnchangedAndClosesFrame()
     {
         var original = new Mock<IAtomicGameItem>(MockBehavior.Strict);
