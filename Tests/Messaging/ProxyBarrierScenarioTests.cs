@@ -67,6 +67,40 @@ public sealed class ProxyBarrierScenarioTests
         Assert.Empty(queue.Commands);
     }
 
+    [Fact]
+    public async Task DeadlineAndLastReplyRaceToWakeExactlyOnce()
+    {
+        const long generation = 7;
+        var timeout = TimeSpan.FromMilliseconds(50);
+        var watchdog = TimeSpan.FromSeconds(5);
+        var clock = new TurnClock();
+        var wakes = 0;
+        var barrier = new AgentResponseBarrier(generation, ["AgentA", "AgentB"], timeout, clock,
+            new ActionCommand(() => Interlocked.Increment(ref wakes)));
+        Assert.True(barrier.Record(generation, "AgentA"));
+        clock.Advance(timeout - TimeSpan.FromTicks(1));
+        Assert.False(barrier.Completion.IsCompleted);
+        Assert.Equal(0, Volatile.Read(ref wakes));
+
+        using var start = new Barrier(2);
+        var reply = Task.Run(() =>
+        {
+            Assert.True(start.SignalAndWait(watchdog));
+            return barrier.Record(generation, "AgentB");
+        });
+        var deadline = Task.Run(() =>
+        {
+            Assert.True(start.SignalAndWait(watchdog));
+            clock.Advance(TimeSpan.FromTicks(1));
+        });
+
+        await Task.WhenAll(reply, deadline).WaitAsync(watchdog);
+        Assert.Equal(await reply, await barrier.Completion.WaitAsync(watchdog));
+        Assert.False(barrier.Record(generation, "AgentB"));
+        clock.Advance(timeout);
+        Assert.Equal(1, Volatile.Read(ref wakes));
+    }
+
     private sealed class TurnProxy(string game, string agent, IAgentTurnCoordinator route)
     {
         public bool Play(long generation) => route.Accept(new AgentActionMessage(game, agent, generation,
