@@ -203,6 +203,37 @@ public sealed class TransactionalGameItemTests
     }
 
     [Fact]
+    public async Task ConcurrentReaderSeesCommittedStateAndCannotJoinAnOwnedTransaction()
+    {
+        var item = new TransactionalGameItem(new GameItem(new Dictionary<string, object> { ["value"] = 1 }));
+        using var staged = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(10);
+        var worker = Task.Run(() => item.ExecuteInTransaction(new ActionCommand(() =>
+        {
+            item.SetProperty("value", 2);
+            staged.Set();
+            Assert.True(release.Wait(timeout));
+            Assert.Equal(2, item.GetProperty("value"));
+        })));
+
+        try
+        {
+            Assert.True(staged.Wait(timeout));
+            Assert.Equal(1, item.GetProperty("value"));
+            Assert.Throws<InvalidOperationException>(() => item.BeginTransaction());
+            Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(new ActionCommand(() => item.SetProperty("value", 3))));
+            Assert.Throws<InvalidOperationException>(() => item.SetProperty("value", 3));
+        }
+        finally
+        {
+            release.Set();
+            await worker.WaitAsync(timeout);
+        }
+        Assert.Equal(2, item.GetProperty("value"));
+    }
+
+    [Fact]
     public void RejectsNullArgumentsAndAuditsAllProductionTypes()
     {
         Assert.Throws<ArgumentNullException>(() => new TransactionalGameItem(null!));

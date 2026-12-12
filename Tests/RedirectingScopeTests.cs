@@ -94,6 +94,58 @@ public sealed class RedirectingScopeTests
     }
 
     [Fact]
+    public async Task MacroExecutionKeepsTheAssemblyVersionAcrossLateResolutions()
+    {
+        using var firstRead = new ManualResetEventSlim();
+        using var published = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(10);
+        var v1 = new Scope();
+        var v2 = new Scope();
+        Register(v1, "Version", () => 1);
+        Register(v2, "Version", () => 2);
+        var redirect = new RedirectingScope(v1);
+        var local = new Scope(redirect.Anchor);
+        var seen = new List<int>();
+        var fail = false;
+        var failure = new InvalidOperationException();
+        var strategy = new CreateMacroCommandStrategy("Spec");
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            new RegisterIoCDependencyMacroCommand().Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Spec", _ => new[] { "ReadTwice" }).Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "ReadTwice", _ => new ActionCommand(() =>
+            {
+                seen.Add(IoC.Resolve<int>("Version"));
+                firstRead.Set();
+                Assert.True(published.Wait(timeout));
+                seen.Add(IoC.Resolve<int>("Version"));
+                if (fail) throw failure;
+            })).Execute();
+        }), local).Execute();
+
+        var worker = Task.Run(() => InLocal(() => Assert.IsType<MacroCommand>(strategy.Resolve(new object())).Execute()));
+        try
+        {
+            Assert.True(firstRead.Wait(timeout));
+            redirect.Publish(v2);
+        }
+        finally
+        {
+            published.Set();
+            await worker.WaitAsync(timeout);
+        }
+        fail = true;
+        InLocal(() => Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => strategy.Resolve(new object()).Execute())));
+        Assert.Equal([1, 1, 2, 2], seen);
+
+        void InLocal(Action action) => new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            action();
+            Assert.Same(local, IoC.Resolve<Scope>("Scopes.Current"));
+        }), local).Execute();
+    }
+
+    [Fact]
     public void RejectsNullAndMutableAncestryWithoutChangingActiveParent()
     {
         var original = new Scope();

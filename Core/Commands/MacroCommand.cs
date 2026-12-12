@@ -2,6 +2,7 @@ namespace SpaceBattle.Lib;
 public sealed class MacroCommand : ICommand
 {
     private readonly ICommand[] _commands;
+    private readonly Scope? _scope;
 
     public MacroCommand(IEnumerable<ICommand> commands)
     {
@@ -11,10 +12,23 @@ public sealed class MacroCommand : ICommand
             if (command is null)
                 throw new ArgumentException("Command sequence must not contain null elements.", nameof(commands));
     }
-    public void Execute() { foreach (var command in _commands) command.Execute(); }
+    private MacroCommand(ICommand[] commands, Scope scope) => (_commands, _scope) = (commands, scope);
 
-    internal void ApplyWithin(ITransactionContext context)
+    internal MacroCommand WithScope(Scope scope) => new(_commands, scope);
+
+    public void Execute() => Run(() =>
+    {
+        foreach (var command in _commands) command.Execute();
+    });
+
+    internal void ApplyWithin(ITransactionContext context) => Run(() =>
     {
         foreach (var command in _commands) TransactionCoordinator.Apply(command, context);
+    });
+
+    private void Run(Action execute)
+    {
+        if (_scope is null) execute();
+        else new InSeparateScopeCommand(new ActionCommand(execute), _scope).Execute();
     }
 }

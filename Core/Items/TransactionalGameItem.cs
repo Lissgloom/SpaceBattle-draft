@@ -10,8 +10,11 @@ public interface IGameItemTransaction : IDisposable
 public sealed class TransactionalGameItem : IGameItem
 {
     private readonly IAtomicGameItem _inner;
+    private readonly object _gate = new();
     private Frame? _current;
     private long _lastId;
+    private int _owner;
+    private bool _coordinating;
 
     public TransactionalGameItem(IAtomicGameItem inner)
     {
@@ -19,19 +22,33 @@ public sealed class TransactionalGameItem : IGameItem
         _inner = inner;
     }
 
-    public IGameItemTransaction BeginTransaction()
+    public IGameItemTransaction BeginTransaction() => Begin(coordinated: false);
+
+    private Frame Begin(bool coordinated)
     {
-        var next = checked(_lastId + 1);
-        var frame = new Frame(this, next, _current);
-        _lastId = next;
-        return _current = frame;
+        lock (_gate)
+        {
+            EnsureOwnerOrIdle();
+            if (coordinated && _owner != 0)
+                throw new InvalidOperationException("A coordinated action must own the root property transaction.");
+            var next = checked(_lastId + 1);
+            var frame = new Frame(this, next, _current);
+            _lastId = next;
+            _owner = Environment.CurrentManagedThreadId;
+            if (coordinated) _coordinating = true;
+            return _current = frame;
+        }
     }
 
     public object GetProperty(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        for (var frame = _current; frame is not null; frame = frame.Parent)
-            if (frame.Changes.TryGetValue(name, out var value)) return value;
+        lock (_gate)
+        {
+            if (_owner == Environment.CurrentManagedThreadId)
+                for (var frame = _current; frame is not null; frame = frame.Parent)
+                    if (frame.Changes.TryGetValue(name, out var value)) return value;
+        }
         return _inner.GetProperty(name);
     }
 
@@ -39,16 +56,24 @@ public sealed class TransactionalGameItem : IGameItem
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(value);
-        if (_current is null) _inner.SetProperty(name, value);
-        else _current.Changes[name] = value;
+        lock (_gate)
+        {
+            EnsureOwnerOrIdle();
+            if (_current is null) _inner.SetProperty(name, value);
+            else _current.Changes[name] = value;
+        }
+    }
+
+    private void EnsureOwnerOrIdle()
+    {
+        if (_owner != 0 && _owner != Environment.CurrentManagedThreadId)
+            throw new InvalidOperationException("The property transaction belongs to another thread.");
     }
 
     public void ExecuteInTransaction(ICommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (_current is not null)
-            throw new InvalidOperationException("A coordinated action must own the root property transaction.");
-        var transaction = BeginTransaction();
+        var transaction = Begin(coordinated: true);
         try
         {
             TransactionCoordinator.Execute(context => TransactionCoordinator.Apply(command, context), () =>
@@ -60,27 +85,39 @@ public sealed class TransactionalGameItem : IGameItem
         }
         finally
         {
-            while (_current is { } frame) Discard(frame);
+            lock (_gate)
+            {
+                while (_current is { } frame) Discard(frame);
+                _coordinating = false;
+                _owner = 0;
+            }
         }
     }
 
-    private void Finish(Frame frame, bool commit)
+    private void Finish(Frame frame, bool commit, bool disposing = false)
     {
-        if (!ReferenceEquals(_current, frame))
-            throw new InvalidOperationException("Only the current transaction can be completed.");
-
+        lock (_gate)
+        {
+            if (disposing && frame.Completed) return;
+            EnsureOwnerOrIdle();
+            if (!ReferenceEquals(_current, frame))
+                throw new InvalidOperationException("Only the current transaction can be completed.");
+            if (!commit || frame.Parent is not null)
+            {
+                if (commit)
+                    foreach (var (name, value) in frame.Changes) frame.Parent!.Changes[name] = value;
+                Discard(frame);
+                return;
+            }
+        }
         try
         {
-            if (!commit) return;
-            if (frame.Parent is { } parent)
-                foreach (var (name, value) in frame.Changes) parent.Changes[name] = value;
-            else
-                _inner.Publish(new System.Collections.ObjectModel.ReadOnlyDictionary<string, object>(
-                    new Dictionary<string, object>(frame.Changes, StringComparer.Ordinal)));
+            _inner.Publish(new System.Collections.ObjectModel.ReadOnlyDictionary<string, object>(
+                new Dictionary<string, object>(frame.Changes, StringComparer.Ordinal)));
         }
         finally
         {
-            Discard(frame);
+            lock (_gate) Discard(frame);
         }
     }
 
@@ -89,6 +126,7 @@ public sealed class TransactionalGameItem : IGameItem
         _current = frame.Parent;
         frame.Changes.Clear();
         frame.Completed = true;
+        if (_current is null && !_coordinating) _owner = 0;
     }
 
     private sealed class Frame(TransactionalGameItem owner, long id, Frame? parent) : IGameItemTransaction
@@ -100,9 +138,6 @@ public sealed class TransactionalGameItem : IGameItem
 
         public void Commit() => owner.Finish(this, commit: true);
         public void Rollback() => owner.Finish(this, commit: false);
-        public void Dispose()
-        {
-            if (!Completed) Rollback();
-        }
+        public void Dispose() => owner.Finish(this, commit: false, disposing: true);
     }
 }

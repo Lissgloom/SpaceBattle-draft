@@ -10,15 +10,16 @@ public sealed class CreateMacroCommandStrategy
         ArgumentNullException.ThrowIfNull(args);
         if (args.Length != 1 || args[0] is null) throw new ArgumentException("Expected exactly one target.");
         var scope = IoC.Resolve<Scope>("Scopes.Current");
-        if (scope.MacroPath is { } active) return Build(active, args[0]);
+        if (scope.MacroPath is { Count: > 0 }) return Build(scope, args[0]);
         var pinned = scope.PinForMacro();
         ICommand result = null!;
-        new InSeparateScopeCommand(new ActionCommand(() => result = Build(pinned.MacroPath!, args[0])), pinned).Execute();
+        new InSeparateScopeCommand(new ActionCommand(() => result = Build(pinned, args[0])), pinned).Execute();
         return result;
     }
 
-    private ICommand Build(List<string> path, object target)
+    private ICommand Build(Scope scope, object target)
     {
+        var path = scope.MacroPath!;
         if (path.Contains(_commandSpec, StringComparer.Ordinal))
             throw new InvalidOperationException($"Macro cycle: {string.Join(" -> ", path.Append(_commandSpec))}.");
         if (path.Count >= MaxDepth)
@@ -28,7 +29,8 @@ public sealed class CreateMacroCommandStrategy
         try
         {
             var commands = IoC.Resolve<string[]>(_commandSpec).Select(key => IoC.Resolve<ICommand>(key, target)).ToArray();
-            return IoC.Resolve<ICommand>("Commands.Macro", (object)commands);
+            var command = IoC.Resolve<ICommand>("Commands.Macro", (object)commands);
+            return scope.HasPinnedRedirect && command is MacroCommand macro ? macro.WithScope(scope) : command;
         }
         finally { path.RemoveAt(path.Count - 1); }
     }
