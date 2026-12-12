@@ -14,6 +14,6 @@ public sealed class CheckGameOverCommand : ICommand
             ArgumentException.ThrowIfNullOrWhiteSpace(team);
             remaining.Add(team);
         }
-        _target.Publish(new GameOverResult(remaining.Count < 2, remaining.Count == 1 ? remaining.Single() : null));
+        _target.StageResult(new GameOverResult(remaining.Count < 2, remaining.Count == 1 ? remaining.Single() : null));
     }
 }

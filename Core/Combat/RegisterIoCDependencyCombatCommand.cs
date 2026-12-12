@@ -11,13 +11,19 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
             ["Commands.CheckGameOver"] = args => new CheckGameOverCommand(IoC.Resolve<IGameOverCheckable>("Adapters.IGameOverCheckable", Target(args, "Commands.CheckGameOver"))),
             ["Commands.Combat.Turn"] = args =>
             {
-                if (args is not [TransactionalGameItem item]) throw new ArgumentException("Commands.Combat.Turn expects one transactional item.", nameof(args));
+                var observer = args switch
+                {
+                    [TransactionalGameItem] => null,
+                    [TransactionalGameItem, IGameOverObserver receiver] => receiver,
+                    _ => throw new ArgumentException("Commands.Combat.Turn expects a transactional item and an optional game-over observer.", nameof(args))
+                };
+                var item = (TransactionalGameItem)args[0];
                 return new CombatTurnCommand(new TurnContext(item,
                 [
                     IoC.Resolve<ICommand>("Commands.ApplyDamage", item),
                     IoC.Resolve<ICommand>("Commands.DisableEntity", item),
                     IoC.Resolve<ICommand>("Commands.CheckGameOver", item)
-                ]));
+                ], observer));
             }
         }).Execute();
     }
@@ -25,9 +31,10 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
     private static object Target(object[] args, string key) => args is [{ } target]
         ? target : throw new ArgumentException($"{key} expects one non-null target.", nameof(args));
 
-    private sealed class TurnContext(TransactionalGameItem item, IReadOnlyList<ICommand> steps) : ICombatTurnContext
+    private sealed class TurnContext(TransactionalGameItem item, IReadOnlyList<ICommand> steps, IGameOverObserver? observer) : ICombatTurnContext
     {
         public TransactionalGameItem Item { get; } = item;
         public IReadOnlyList<ICommand> Steps { get; } = steps;
+        public IGameOverObserver? Observer { get; } = observer;
     }
 }

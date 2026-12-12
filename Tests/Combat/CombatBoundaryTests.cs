@@ -37,7 +37,7 @@ public class CombatBoundaryTests : IocFixture
         Assert.Throws<ArgumentNullException>(() => new CheckGameOverCommand(context.Object).Execute());
         context.SetupGet(x => x.ActiveTeams).Returns(new[] { "A", "B", null! });
         Assert.Throws<ArgumentNullException>(() => new CheckGameOverCommand(context.Object).Execute());
-        context.Verify(x => x.Publish(It.IsAny<GameOverResult>()), Times.Never);
+        context.Verify(x => x.StageResult(It.IsAny<GameOverResult>()), Times.Never);
     }
 
     [Fact] public void AllFactoriesResolveNarrowAdapters()

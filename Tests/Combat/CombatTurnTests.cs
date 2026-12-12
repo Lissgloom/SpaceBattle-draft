@@ -9,12 +9,20 @@ public sealed class CombatTurnTests : IocFixture
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(false, false)]
-    public void TurnPublishesOnlyAfterEveryStepAndCommitSucceed(bool failAfterStagingOutcome, bool failCommit)
+    public void TurnNotifiesOnlyAfterEveryStepAndCommitSucceed(bool failAfterStagingOutcome, bool failCommit)
     {
         var original = new GameOverResult(false, null);
         var item = new GameItem(new Dictionary<string, object> { ["health"] = 5, ["active"] = true, ["outcome"] = original });
         var failure = new InvalidOperationException("Publication failed");
-        var external = 0;
+        var compensated = 0;
+        var notifications = new List<GameOverResult>();
+        var observer = new Observer(result =>
+        {
+            Assert.Equal(0, item.GetProperty("health"));
+            Assert.Equal(false, item.GetProperty("active"));
+            Assert.Same(result, item.GetProperty(GameOverResult.PropertyName));
+            notifications.Add(result);
+        });
         var storage = new Moq.Mock<IAtomicGameItem>(Moq.MockBehavior.Strict);
         storage.Setup(x => x.GetProperty(Moq.It.IsAny<string>())).Returns(item.GetProperty);
         storage.Setup(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>())).Callback<IReadOnlyDictionary<string, object>>(changes =>
@@ -23,7 +31,8 @@ public sealed class CombatTurnTests : IocFixture
             Assert.Equal(0, changes["health"]);
             Assert.Equal(false, changes["active"]);
             Assert.Equal(new GameOverResult(true, "remaining"), changes["outcome"]);
-            Assert.Equal(1, external);
+            Assert.Equal(1, compensated);
+            Assert.Empty(notifications);
             if (failCommit) throw failure;
             item.Publish(changes);
         });
@@ -38,7 +47,7 @@ public sealed class CombatTurnTests : IocFixture
         {
             Assert.Equal(0, x.GetProperty("health"));
             Assert.Equal(false, x.GetProperty("active"));
-            x.SetProperty("outcome", result);
+            x.SetProperty(GameOverResult.PropertyName, result);
             Assert.Equal(5, item.GetProperty("health"));
             Assert.Equal(true, item.GetProperty("active"));
             Assert.Same(original, item.GetProperty("outcome"));
@@ -48,16 +57,17 @@ public sealed class CombatTurnTests : IocFixture
         new RegisterIoCDependencyCombatCommand().Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Commands.DisableEntity", args => new DisableStep(
             new DisableEntityCommand(IoC.Resolve<IEntityDisableContext>("Adapters.IEntityDisableContext", args)),
-            transaction => { transaction.OnRollback(() => external--); external++; })).Execute();
+            transaction => { transaction.OnRollback(() => compensated--); compensated++; })).Execute();
         Assert.Contains("Commands.Combat.Turn", Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Commands.Combat.Turn", item)).Message);
-        var command = IoC.Resolve<ICommand>("Commands.Combat.Turn", journal);
+        var command = IoC.Resolve<ICommand>("Commands.Combat.Turn", journal, observer);
         if (failAfterStagingOutcome || failCommit)
         {
             Assert.Same(failure, Assert.Throws<InvalidOperationException>(command.Execute));
             Assert.Equal(5, item.GetProperty("health"));
             Assert.Equal(true, item.GetProperty("active"));
             Assert.Same(original, item.GetProperty("outcome"));
-            Assert.Equal(0, external);
+            Assert.Equal(0, compensated);
+            Assert.Empty(notifications);
         }
         else
         {
@@ -65,9 +75,37 @@ public sealed class CombatTurnTests : IocFixture
             Assert.Equal(0, item.GetProperty("health"));
             Assert.Equal(false, item.GetProperty("active"));
             Assert.Equal(new GameOverResult(true, "remaining"), item.GetProperty("outcome"));
-            Assert.Equal(1, external);
+            Assert.Equal(1, compensated);
+            Assert.Equal(new GameOverResult(true, "remaining"), Assert.Single(notifications));
         }
         storage.Verify(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>()), failAfterStagingOutcome ? Moq.Times.Never() : Moq.Times.Once());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ObserverFailureDoesNotRollBackTheCommit(bool observe)
+    {
+        var item = new GameItem();
+        var journal = new TransactionalGameItem(item);
+        var failure = new InvalidOperationException("notification unavailable");
+        new RegisterIoCDependencyCombatCommand().Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.ApplyDamage", _ => new EmptyCommand()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.DisableEntity", _ => new EmptyCommand()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.CheckGameOver", _ => new ActionCommand(() =>
+            journal.SetProperty(GameOverResult.PropertyName, new GameOverResult(true, null)))).Execute();
+        if (observe)
+        {
+            var command = IoC.Resolve<ICommand>("Commands.Combat.Turn", journal, new Observer(_ => throw failure));
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(command.Execute));
+        }
+        else IoC.Resolve<ICommand>("Commands.Combat.Turn", journal).Execute();
+        Assert.Equal(new GameOverResult(true, null), item.GetProperty(GameOverResult.PropertyName));
+    }
+
+    private sealed class Observer(Action<GameOverResult> notify) : IGameOverObserver
+    {
+        public void Notify(GameOverResult result) => notify(result);
     }
 
     private sealed class DisableStep(ICommand command, Action<ITransactionContext> stage) : ICommand, ITransactionalOperation
@@ -81,13 +119,13 @@ public sealed class CombatTurnTests : IocFixture
         public void Execute() => throw new InvalidOperationException("Expected a shared transaction.");
     }
 
-    private sealed class TurnRoles(IGameItem item, Action<GameOverResult> publish)
+    private sealed class TurnRoles(IGameItem item, Action<GameOverResult> stage)
         : IDamageApplicable, IEntityDisableContext, IGameOverCheckable
     {
         public int Health { get => (int)item.GetProperty("health"); set => item.SetProperty("health", value); }
         public int Damage => 5;
         public bool IsActive { set => item.SetProperty("active", value); }
         public IEnumerable<string> ActiveTeams => (bool)item.GetProperty("active") ? ["target", "remaining"] : ["remaining"];
-        public void Publish(GameOverResult result) => publish(result);
+        public void StageResult(GameOverResult result) => stage(result);
     }
 }

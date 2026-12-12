@@ -4,6 +4,7 @@ public interface ICombatTurnContext
 {
     TransactionalGameItem Item { get; }
     IReadOnlyList<ICommand> Steps { get; }
+    IGameOverObserver? Observer { get; }
 }
 
 public sealed class CombatTurnCommand : ICommand
@@ -21,6 +22,9 @@ public sealed class CombatTurnCommand : ICommand
         var steps = _context.Steps;
         if (steps.Count == 0) throw new ArgumentException("Combat turn plan must not be empty.", nameof(steps));
         var plan = new MacroCommand(steps);
-        _context.Item.ExecuteInTransaction(plan);
+        var item = _context.Item;
+        var observer = _context.Observer;
+        item.ExecuteInTransaction(plan);
+        observer?.Notify((GameOverResult)item.GetProperty(GameOverResult.PropertyName));
     }
 }
