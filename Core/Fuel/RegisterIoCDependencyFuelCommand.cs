@@ -6,6 +6,10 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
     {
         new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
         {
+            ["Strategies.Velocity"] = RegisterIoCDependencyVelocityStrategyCommand.Create,
+            ["Fuel.Velocity.FromScalar"] = args => Target(args, "Fuel.Velocity.FromScalar") is IReadOnlyGameItem item
+                ? IoC.Resolve<Vector>("Strategies.Velocity", item.GetProperty("Angle"), item.GetProperty("Speed"))
+                : throw new ArgumentException("Expected a game item.", nameof(args)),
             ["Commands.CheckFuel"] = args => new CheckFuelCommand(IoC.Resolve<IFuelCheckable>("Adapters.IFuelCheckable", Target(args, "Commands.CheckFuel"))),
             ["Commands.BurnFuel"] = args => new BurnFuelCommand(IoC.Resolve<IFuelBurnable>("Adapters.IFuelBurnable", Target(args, "Commands.BurnFuel"))),
             ["Commands.Refuel"] = args => new RefuelCommand(IoC.Resolve<IRefuelable>("Adapters.IRefuelable", Target(args, "Commands.Refuel"))),
@@ -34,8 +38,10 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
             ["Fuel.Transaction.Move"] = args =>
             {
                 var target = Target(args, "Fuel.Transaction.Move");
-                var command = IoC.Resolve<ICommand>("Commands.Move", target);
-                var moving = IoC.Resolve<IMoving>("Adapters.IMoving", target);
+                var moving = target is IGameItem item && HasScalarSpeed(item)
+                    ? new ScalarFuelMotion(item, () => IoC.Resolve<Vector>("Fuel.Velocity.FromScalar", item))
+                    : IoC.Resolve<IMoving>("Adapters.IMoving", target);
+                var command = moving is ScalarFuelMotion ? new MoveFromScalarCommand(moving) : IoC.Resolve<ICommand>("Commands.Move", target);
                 return new MoveWithFuelOperation(transaction =>
                 {
                     var original = moving.Position;
@@ -46,11 +52,20 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
             ["Macro.MoveWithFuel"] = args =>
             {
                 var target = Target(args, "Macro.MoveWithFuel");
+                var staged = target as TransactionalGameItem;
+                if (target is IAtomicGameItem atomic) staged = new TransactionalGameItem(atomic);
                 var operations = IoC.Resolve<string[]>("Specs.MoveWithFuel")
-                    .Select(key => IoC.Resolve<ITransactionalOperation>(key, target)).ToArray();
-                return IoC.Resolve<ICommand>(RegisterIoCDependencyTransactionalMacroCommand.Key, (object)operations);
+                    .Select(key => IoC.Resolve<ITransactionalOperation>(key, staged ?? target)).ToArray();
+                var plan = IoC.Resolve<ICommand>(RegisterIoCDependencyTransactionalMacroCommand.Key, (object)operations);
+                return staged is null ? plan : new StagedFuelMacroCommand(staged, plan);
             }
         }).Execute();
+    }
+
+    private static bool HasScalarSpeed(IGameItem item)
+    {
+        try { item.GetProperty("Speed"); return true; }
+        catch (KeyNotFoundException) { return false; }
     }
 
     private static object Target(object[] args, string key) => args is [{ } target]
