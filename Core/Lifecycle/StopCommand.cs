@@ -15,10 +15,7 @@ public class StopCommand : ICommand
         var active = _stoppable.ActiveCommand;
         if (active is null) return;
 
-        var replacement = _stoppable.ReplacementCommand;
-        ArgumentNullException.ThrowIfNull(replacement);
-
-        active.Inject(replacement);
+        active.Deactivate();
         _stoppable.ActiveCommand = null;
     }
 }

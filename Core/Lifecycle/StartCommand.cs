@@ -36,7 +36,7 @@ public class StartCommand : ICommand
         }
         catch
         {
-            injectable.Inject(new EmptyCommand());
+            injectable.Deactivate();
             if (_startable.ActiveCommand is not null) _startable.ActiveCommand = null;
             throw;
         }

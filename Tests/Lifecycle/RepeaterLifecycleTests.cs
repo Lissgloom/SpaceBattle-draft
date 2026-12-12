@@ -41,6 +41,35 @@ public sealed class RepeaterLifecycleTests
     }
 
     [Fact]
+    public void RestartRequiresFreshProxyWhileStoppedEntryRemainsInFifo()
+    {
+        var queue = new TestReceiver();
+        var first = new CommandInjectableCommand();
+        var second = new CommandInjectableCommand();
+        var step = new Mock<ICommand>();
+        var state = new State(first, queue, step.Object);
+        var start = new StartCommand(state);
+        var stop = new StopCommand(state);
+        start.Execute();
+        stop.Execute();
+        stop.Execute();
+        first.Deactivate();
+
+        Assert.Contains("fresh proxy", Assert.Throws<InvalidOperationException>(start.Execute).Message);
+        Assert.Null(state.ActiveCommand);
+        Assert.Same(first, Assert.Single(queue.Pending));
+
+        state.Proxy = second;
+        start.Execute();
+        Assert.Same(second, state.ActiveCommand);
+        Assert.Collection(queue.Pending, entry => Assert.Same(first, entry), entry => Assert.Same(second, entry));
+        queue.Pending.Dequeue().Execute();
+        step.Verify(x => x.Execute(), Times.Never);
+        queue.Pending.Dequeue().Execute();
+        step.Verify(x => x.Execute(), Times.Once);
+    }
+
+    [Fact]
     public void AStepThatStopsItsOwnProxyDoesNotEnqueueItAgain()
     {
         var queue = new TestReceiver();
@@ -116,6 +145,7 @@ public sealed class RepeaterLifecycleTests
         var state = new State(wrapper, queue, step.Object) { FailPublication = true };
         Assert.Throws<InvalidOperationException>(new StartCommand(state).Execute);
         Assert.Null(state.ActiveCommand);
+        Assert.Throws<InvalidOperationException>(() => wrapper.Inject(step.Object));
         queue.Pending.Dequeue().Execute();
         step.Verify(x => x.Execute(), Times.Never);
     }
@@ -131,10 +161,10 @@ public sealed class RepeaterLifecycleTests
         private ICommandInjectable? _active;
         public bool FailPublication { get; init; }
         public ICommand RepeatableCommand => work;
-        public ICommandInjectable Injectable => wrapper;
-        public ICommand QueuedCommand => wrapper;
+        public CommandInjectableCommand Proxy { get; set; } = wrapper;
+        public ICommandInjectable Injectable => Proxy;
+        public ICommand QueuedCommand => Proxy;
         public ICommandReceiver Receiver => receiver;
-        public ICommand ReplacementCommand => new EmptyCommand();
         public ICommandInjectable? ActiveCommand
         {
             get => _active;
