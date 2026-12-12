@@ -34,6 +34,43 @@ public sealed class ForwardingGameProxyTests
     }
 
     [Fact]
+    public async Task ConcurrentRetryAndReceiveCompleteWhileRouteIsStillInFlight()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new EmptyCommand();
+        var second = new EmptyCommand();
+        var delivered = new List<ICommand>();
+        var attempts = 0;
+        var proxy = new ForwardingGameProxy(new Route((command, retry) =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                entered.SetResult(retry);
+                Assert.True(release.Wait(timeout + timeout));
+                return ForwardingResult.Full;
+            }
+            delivered.Add(command);
+            return ForwardingResult.Accepted;
+        }), 2);
+        proxy.Receive(first);
+        var forward = Task.Run(proxy.Execute);
+        try
+        {
+            var retry = await entered.Task.WaitAsync(timeout);
+            await Task.Run(() => { retry(); proxy.Receive(second); proxy.Execute(); }).WaitAsync(timeout);
+            Assert.Equal(1, Volatile.Read(ref attempts));
+        }
+        finally
+        {
+            release.Set();
+            await forward.WaitAsync(timeout);
+        }
+        Assert.Equal(new ICommand[] { first, second }, delivered);
+    }
+
+    [Fact]
     public async Task FailedRetryKeepsFifoAndAllowsExplicitRecovery()
     {
         var error = new InvalidOperationException("Retry failed.");
