@@ -6,6 +6,48 @@ namespace SpaceBattle.Tests;
 
 public sealed class GameBuilderRollbackTests : IocFixture
 {
+    [Fact]
+    public void ScopeStageFailureRestoresContextBeforeAnyStorePublication()
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var parent = IoC.Resolve<Scope>("Scopes.Current");
+        var priorScope = IoC.Resolve<Scope>("Scopes.New");
+        var priorStore = new Mock<ISessionEntityStore>(MockBehavior.Strict);
+        var priorQueue = new Mock<ICommandContainer>().Object;
+        var external = new Mock<ISessionEntityStore>(MockBehavior.Strict);
+        var blueprint = new GameSessionBlueprint("session", [new("entity", new Dictionary<string, object>())],
+            new Dictionary<string, string[]>(), 10);
+        var context = IoC.Resolve<IGameSessionContext>("Game.Session.Context.Create", blueprint);
+        context.Scope = priorScope;
+        context.Repository = priorStore.Object;
+        context.CommandQueue = priorQueue;
+        var error = new InvalidOperationException("Scope allocation failed.");
+        var stage = new Mock<ISessionScopeBuildable>(MockBehavior.Strict);
+        stage.SetupGet(x => x.CreateScope).Returns((Action)(() =>
+        {
+            Assert.Same(parent, IoC.Resolve<Scope>("Scopes.Current"));
+            context.Scope = IoC.Resolve<Scope>("Scopes.New");
+            context.Repository = external.Object;
+            context.CommandQueue = new Mock<ICommandContainer>().Object;
+            throw error;
+        }));
+        Register("Game.Session.Context.Create", _ => context);
+        Register("Game.Session.Scope.Create", _ => new CreateSessionScopeBuildCommand(stage.Object));
+        var repositoryRequests = 0;
+        Register("Game.Repository.Create", _ => { repositoryRequests++; return external.Object; });
+
+        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => builder.Build(blueprint)));
+        stage.VerifyGet(x => x.CreateScope, Times.Once);
+        Assert.Same(parent, IoC.Resolve<Scope>("Scopes.Current"));
+        Assert.Same(priorScope, context.Scope);
+        Assert.Same(priorStore.Object, context.Repository);
+        Assert.Same(priorQueue, context.CommandQueue);
+        Assert.Equal(0, repositoryRequests);
+        priorStore.VerifyNoOtherCalls();
+        external.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
