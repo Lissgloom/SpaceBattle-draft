@@ -20,6 +20,10 @@ public sealed class RuleVersioningModule : IRulesModule
             }),
             ["Rules.Versioning.StartAdmission"] = RuleModuleFactory.NoArguments(RequireManager),
             ["Rules.Versioning.Confirm"] = RuleModuleFactory.NoArguments(() => new ConfirmRulesCommand(new RuleConfirmationContext(RequireManager()))),
+            ["Rules.Session.Create"] = args => args is [RuleSet schema, IEnumerable<string> participants]
+                ? new NegotiatedRuleSession(new MultiPartyRuleAgreement(schema, IoC.Resolve<IRuleValidator>("Rules.Validator"), participants),
+                    IoC.Resolve<Scope>("Scopes.Current"))
+                : throw new ArgumentException("Expected rules and participants.", nameof(args)),
             ["Rules.Versioning.Apply"] = args => args is [IRuleStartAdmission admission, int version] && version > 0
                 ? new ApplyConfirmedRulesCommand(new ScopedRuleActivation(admission, version, IoC.Resolve<Scope>("Scopes.Current")))
                 : throw new ArgumentException("Expected admission and a positive version.", nameof(args))

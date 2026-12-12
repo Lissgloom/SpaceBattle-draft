@@ -18,14 +18,19 @@ public sealed class ApplyConfirmedRulesCommand(IRuleActivationContext context) :
         version => _context.Publish(version.Schema, new RuleSetAdapter(version.Schema)));
 }
 
-internal sealed class ScopedRuleActivation(IRuleStartAdmission admission, int version, Scope scope) : IRuleActivationContext
+internal sealed class ScopedRuleActivation(IRuleStartAdmission admission, int version, Scope scope, RuleSet? expectedRules = null) : IRuleActivationContext
 {
     public IRuleStartAdmission Admission => admission;
     public int ExpectedVersion => version;
 
-    public void Publish(RuleSet rules, IReadOnlyGameItem adapter) => scope.RegisterBatch(new Dictionary<string, Func<object[], object>>
+    public void Publish(RuleSet rules, IReadOnlyGameItem adapter)
     {
-        ["Rules.Active.Set"] = _ => rules,
-        ["Rules.Active.Adapter"] = _ => adapter
-    }, rejectExisting: true);
+        if (expectedRules is not null && !ReferenceEquals(expectedRules, rules))
+            throw new InvalidOperationException("The agreed rules do not match the requested snapshot.");
+        scope.RegisterBatch(new Dictionary<string, Func<object[], object>>
+        {
+            ["Rules.Active.Set"] = _ => rules,
+            ["Rules.Active.Adapter"] = _ => adapter
+        }, rejectExisting: true);
+    }
 }

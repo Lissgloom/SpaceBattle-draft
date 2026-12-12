@@ -150,6 +150,37 @@ public sealed class RuleAgreementTests : IocFixture
     }
 
     [Fact]
+    public void SessionStartRequiresQuorumAndTheExactAgreedRevisionAndSnapshot()
+    {
+        new RulesSchemaModule([]).Register();
+        new RulesValidationModule([]).Register();
+        new RuleVersioningModule().Register();
+        var original = new RuleSetBuilder().Build(1);
+        var revised = new RuleSetBuilder().Build(2);
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<NegotiatedRuleSession>("Rules.Session.Create", original));
+        var session = IoC.Resolve<NegotiatedRuleSession>("Rules.Session.Create", original, new[] { "a", "b" });
+        Assert.Throws<ArgumentNullException>(() => session.Start(1, null!));
+        Assert.False(session.Agreement.ConfirmByParticipant("a", 1));
+        Assert.Throws<InvalidOperationException>(() => session.Start(1, original));
+        Assert.True(session.Agreement.ConfirmByParticipant("b", 1));
+        session.Agreement.UpdateSchema(revised);
+        Assert.Throws<InvalidOperationException>(() => session.Start(1, original));
+        Assert.Throws<InvalidOperationException>(() => session.Start(2, revised));
+        Assert.False(session.Agreement.ConfirmByParticipant("a", 2));
+        Assert.True(session.Agreement.ConfirmByParticipant("b", 2));
+        Assert.Throws<InvalidOperationException>(() => session.Start(2, original));
+        var scope = session.Start(2, revised);
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<RuleSet>("Rules.Active.Set"));
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            Assert.Same(revised, IoC.Resolve<RuleSet>("Rules.Active.Set"));
+            var view = IoC.Resolve<IReadOnlyGameItem>("Rules.Active.Adapter");
+            Assert.Equal(2, view.GetProperty("SchemaVersion"));
+            Assert.IsNotAssignableFrom<IGameItem>(view);
+        }), scope).Execute();
+    }
+
+    [Fact]
     public void ActivationRequiresAdmissionAndPublishesOnlyInCapturedGameScope()
     {
         ArchitectureContractAssert.GameCommand<ApplyConfirmedRulesCommand>();

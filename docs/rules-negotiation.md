@@ -79,7 +79,6 @@
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон: **197 тестов**, без падений и пропусков; `-warnaserror` 0/0. Штатный CI-скрипт для `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 766/766 · 443/443. Roslyn: 0 комментариев в 100 файлах, токены и директивы сохранены.
 
 Проверены числовые границы, обязательность, отказы схемы, stale confirmation, раздельные менеджеры Scope, пользовательский кодек, неизменяемость и канонизация `SpaceBattle.Rules/1` с длинами в UTF-16 и порядком Ordinal.
 
@@ -90,3 +89,7 @@
 - **Зачем ожидаемая версия?** Запоздавшая команда не подтверждает более свежий набор правил.
 - **Как добавить пользовательский тип?** Доверенный детерминированный `IRuleValueCodec` в `RuleDefinition` с `RuleKind.Custom`.
 - **Почему канонизация не склейка строк?** Префиксы длин отделяют ключ, вид, ID кодека и payload, даже если значение содержит перевод строки.
+
+[F-P2-09] Activate only the confirmed revision and exact rules snapshot in an isolated scope.
+
+Release (-warnaserror): 0 errors, 0 warnings. 203 tests, 0 failures, 0 skipped. SpaceBattle.Lib: Line 793/793, Branch 459/459 (100% Line / 100% Branch). Roslyn: 101 files, 0 comments, tokens and directives preserved.
