@@ -26,8 +26,8 @@ public sealed class CollisionIndexPipelineTests
         check.SetupGet(x => x.Others).Returns([target, hit, miss]);
         check.SetupGet(x => x.Storage).Returns(new Dictionary<(string, string), CollisionTree> { [("a", "b")] = plan.Index });
         new CheckCollisionsCommand(check.Object).Execute();
-        check.VerifySet(x => x.HasCollision = true, Times.Once);
-        check.VerifySet(x => x.CollidedObjects = It.Is<IReadOnlyCollection<ICollisionObject>>(list => list.Count == 1 && list.Contains(hit)), Times.Once);
+        check.Verify(x => x.PublishResult(It.Is<CollisionCheckResult>(result =>
+            result.HasCollision && result.CollidedObjects.Count == 1 && result.CollidedObjects.Contains(hit))), Times.Once);
     }
 
     [Fact]

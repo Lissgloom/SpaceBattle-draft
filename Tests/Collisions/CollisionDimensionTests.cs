@@ -83,7 +83,7 @@ public class CollisionDimensionTests
         context.SetupGet(x => x.Others).Returns([second.Object]);
         context.SetupGet(x => x.Storage).Returns(new Dictionary<(string, string), CollisionTree> { [("a", "b")] = tree });
         new CheckCollisionsCommand(context.Object).Execute();
-        context.VerifySet(x => x.HasCollision = true, Times.Once);
+        context.Verify(x => x.PublishResult(It.Is<CollisionCheckResult>(result => result.HasCollision)), Times.Once);
     }
 
     [Theory] [InlineData("1,2,3")] [InlineData("1,2,3,4,5")] [InlineData("")]

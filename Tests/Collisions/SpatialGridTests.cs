@@ -37,13 +37,13 @@ public sealed class SpatialGridTests : IocFixture
         var context = new Mock<ICollisionCheckable>(MockBehavior.Strict);
         context.SetupGet(x => x.Target).Returns(target);
         context.SetupGet(x => x.Storage).Returns(new Dictionary<(string, string), CollisionTree> { [("form", "form")] = tree });
-        context.SetupSet(x => x.HasCollision = true);
-        IReadOnlyCollection<ICollisionObject> collisions = [];
-        context.SetupSet(x => x.CollidedObjects = It.IsAny<IReadOnlyCollection<ICollisionObject>>())
-            .Callback<IReadOnlyCollection<ICollisionObject>>(value => collisions = value);
+        CollisionCheckResult result = null!;
+        context.Setup(x => x.PublishResult(It.IsAny<CollisionCheckResult>()))
+            .Callback<CollisionCheckResult>(value => result = value);
         IoC.Resolve<ICommand>("Collisions.Broadphase.Check", context.Object, grid).Execute();
-        context.VerifySet(x => x.HasCollision = true, Times.Once);
-        Assert.Same(neighbor, Assert.Single(collisions));
+        context.Verify(x => x.PublishResult(It.IsAny<CollisionCheckResult>()), Times.Once);
+        Assert.True(result.HasCollision);
+        Assert.Same(neighbor, Assert.Single(result.CollidedObjects));
         foreach (var item in distant) item.VerifyGet(x => x.Position, Times.Once);
     }
 

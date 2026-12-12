@@ -47,11 +47,8 @@ public class CheckCollisionsCommandTests
         var cmd = new CheckCollisionsCommand(context.Object);
         cmd.Execute();
 
-        context.VerifySet(c => c.HasCollision = true, Times.Once);
-        context.VerifySet(
-            c => c.CollidedObjects = It.Is<IReadOnlyCollection<ICollisionObject>>(
-                list => list.Count == 1 && list.Contains(torpedo)),
-            Times.Once);
+        context.Verify(c => c.PublishResult(It.Is<CollisionCheckResult>(
+            result => result.HasCollision && result.CollidedObjects.Count == 1 && result.CollidedObjects.Contains(torpedo))), Times.Once);
     }
 
     [Fact]
@@ -65,10 +62,8 @@ public class CheckCollisionsCommandTests
         var cmd = new CheckCollisionsCommand(context.Object);
         cmd.Execute();
 
-        context.VerifySet(c => c.HasCollision = false, Times.Once);
-        context.VerifySet(
-            c => c.CollidedObjects = It.Is<IReadOnlyCollection<ICollisionObject>>(list => list.Count == 0),
-            Times.Once);
+        context.Verify(c => c.PublishResult(It.Is<CollisionCheckResult>(
+            result => !result.HasCollision && result.CollidedObjects.Count == 0)), Times.Once);
     }
 
     [Fact]
@@ -85,10 +80,33 @@ public class CheckCollisionsCommandTests
         var cmd = new CheckCollisionsCommand(context.Object);
         cmd.Execute();
 
-        context.VerifySet(
-            c => c.CollidedObjects = It.Is<IReadOnlyCollection<ICollisionObject>>(
-                list => list.Count == 1 && ReferenceEquals(list.First(), targetTorpedo)),
-            Times.Once);
+        context.Verify(c => c.PublishResult(It.Is<CollisionCheckResult>(
+            result => result.CollidedObjects.Count == 1 && ReferenceEquals(result.CollidedObjects[0], targetTorpedo))), Times.Once);
+    }
+
+    [Fact]
+    public void RejectedPublicationPreservesEntirePreviousSnapshotAndOriginalError()
+    {
+        var target = CreateMockObj("a", [0, 0], [0, 0]);
+        var previous = new CollisionCheckResult([]);
+        var published = previous;
+        var context = CreateContext(target, [CreateMockObj("b", [1, 0], [0, 0])],
+            new Dictionary<(string, string), CollisionTree> { [("a", "b")] = new CollisionTree([(1, 0, 0, 0)]) });
+        var error = new InvalidOperationException("Result rejected.");
+        context.Setup(x => x.PublishResult(It.IsAny<CollisionCheckResult>())).Callback<CollisionCheckResult>(result =>
+        {
+            Assert.True(result.HasCollision);
+            Assert.Single(result.CollidedObjects);
+            Assert.Same(previous, published);
+            throw error;
+        });
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(new CheckCollisionsCommand(context.Object).Execute));
+        Assert.False(published.HasCollision);
+        Assert.Empty(published.CollidedObjects);
+        context.Setup(x => x.PublishResult(It.IsAny<CollisionCheckResult>())).Callback<CollisionCheckResult>(result => published = result);
+        new CheckCollisionsCommand(context.Object).Execute();
+        Assert.True(published.HasCollision);
+        Assert.Single(published.CollidedObjects);
     }
 
     [Fact]
@@ -121,10 +139,9 @@ public class CheckCollisionsCommandTests
         Assert.Equal("Position and velocity dimensions must match.", Assert.Throws<ArgumentException>(command.Execute).Message);
         candidates.Setup(x => x.GetCandidates(target)).Returns([CreateMockObj("b", [0, 0], [0])]);
         Assert.Throws<ArgumentException>(command.Execute);
-        context.VerifySet(x => x.HasCollision = It.IsAny<bool>(), Times.Never);
-        context.VerifySet(x => x.CollidedObjects = It.IsAny<IReadOnlyCollection<ICollisionObject>>(), Times.Never);
+        context.Verify(x => x.PublishResult(It.IsAny<CollisionCheckResult>()), Times.Never);
         candidates.Setup(x => x.GetCandidates(target)).Returns(Array.Empty<ICollisionObject>());
         command.Execute();
-        context.VerifySet(x => x.HasCollision = false, Times.Once);
+        context.Verify(x => x.PublishResult(It.Is<CollisionCheckResult>(result => !result.HasCollision)), Times.Once);
     }
 }

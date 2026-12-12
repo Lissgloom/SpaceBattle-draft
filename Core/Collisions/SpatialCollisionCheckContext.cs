@@ -16,8 +16,7 @@ public sealed class SpatialCollisionCheckContext : ICollisionCheckable
     public ICollisionObject Target => _context.Target;
     public IEnumerable<ICollisionObject> Others => _candidates.GetCandidates(Target);
     public IDictionary<(string, string), CollisionTree> Storage => _context.Storage;
-    public bool HasCollision { set => _context.HasCollision = value; }
-    public IReadOnlyCollection<ICollisionObject> CollidedObjects { set => _context.CollidedObjects = value; }
+    public void PublishResult(CollisionCheckResult result) => _context.PublishResult(result);
 }
 
 public static class CollisionsBroadphaseRegistration

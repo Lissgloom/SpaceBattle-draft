@@ -37,8 +37,7 @@ public class CheckCollisionsCommand : ICommand
             }
         }
 
-        _context.CollidedObjects = collided;
-        _context.HasCollision = collided.Count > 0;
+        _context.PublishResult(new CollisionCheckResult(collided));
     }
 
     private static CollisionState GetRelativeState(ICollisionObject first, ICollisionObject second)
