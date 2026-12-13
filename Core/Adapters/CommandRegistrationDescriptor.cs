@@ -35,6 +35,17 @@ public sealed class CommandRegistrationDescriptor
         ArgumentNullException.ThrowIfNull(args);
         if (args.Length != 1) throw new ArgumentException("Expected exactly one IGameItem.", nameof(args));
         ArgumentNullException.ThrowIfNull(args[0]);
-        return args[0] is IGameItem item ? item : throw new ArgumentException("Expected IGameItem.", nameof(args));
+        return args[0] switch
+        {
+            IGameItem item => item,
+            IDictionary<string, object> properties => new DictionaryItem(properties),
+            _ => throw new ArgumentException("Expected IGameItem or IDictionary<string, object>.", nameof(args))
+        };
+    }
+
+    private sealed class DictionaryItem(IDictionary<string, object> properties) : IGameItem
+    {
+        public object GetProperty(string name) => properties[name];
+        public void SetProperty(string name, object value) => properties[name] = value;
     }
 }
