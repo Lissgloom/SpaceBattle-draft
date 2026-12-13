@@ -99,12 +99,15 @@ public class AngleTests
         Assert.Equal(new Angle(13).GetHashCode(), a.GetHashCode());
     }
 
-    [Fact]
-    public void Math_Cos_ShouldWorkDirectly()
+    [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(2, 0, 1)]
+    [InlineData(4, -1, 0)]
+    public void TrigonometricFunctionsAcceptAngleDirectly(int numerator, double cosine, double sine)
     {
-        var a = new Angle(4);
-        double res = Math.Cos(a);
-        Assert.Equal(-1.0, res, 5);
+        var angle = new Angle(numerator, 8);
+        Assert.Equal(cosine, Math.Cos(angle), 14);
+        Assert.Equal(sine, Math.Sin(angle), 14);
     }
 
     [Fact]

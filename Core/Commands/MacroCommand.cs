@@ -8,9 +8,8 @@ public sealed class MacroCommand : ICommand
     {
         ArgumentNullException.ThrowIfNull(commands);
         _commands = commands.ToArray();
-        foreach (var command in _commands)
-            if (command is null)
-                throw new ArgumentException("Command sequence must not contain null elements.", nameof(commands));
+        if (Array.Exists(_commands, static command => command is null))
+            throw new ArgumentException("Command sequence must not contain null elements.", nameof(commands));
     }
     private MacroCommand(ICommand[] commands, Scope scope) => (_commands, _scope) = (commands, scope);
 
@@ -24,12 +23,12 @@ public sealed class MacroCommand : ICommand
     {
         if (_scope is null)
         {
-            foreach (var command in _commands) execute(command);
+            Array.ForEach(_commands, execute);
             return;
         }
 
         var executionScope = _scope.CreateMacroExecutionScope(IoC.Resolve<Scope>("Scopes.Current"));
-        foreach (var command in _commands)
-            new InSeparateScopeCommand(new ActionCommand(() => execute(command)), executionScope).Execute();
+        Array.ForEach(_commands, command =>
+            new InSeparateScopeCommand(new ActionCommand(() => execute(command)), executionScope).Execute());
     }
 }
