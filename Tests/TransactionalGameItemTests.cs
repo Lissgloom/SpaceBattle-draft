@@ -234,6 +234,18 @@ public sealed class TransactionalGameItemTests
     }
 
     [Fact]
+    public void CompositionRequiresAnActiveWritableFrame()
+    {
+        var item = new TransactionalGameItem(new GameItem());
+        var require = typeof(TransactionalGameItem).GetMethod("RequireWritableTransaction",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var check = require.CreateDelegate<Action>(item);
+        Assert.Throws<InvalidOperationException>(check);
+        using (item.BeginTransaction()) check();
+        Assert.Throws<InvalidOperationException>(check);
+    }
+
+    [Fact]
     public void PublicationRejectsReentryWithoutLosingTheFrame()
     {
         var basic = new GameItem(new Dictionary<string, object> { ["value"] = 1 });

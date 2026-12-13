@@ -25,6 +25,15 @@ public sealed class TransactionalGameItem : IGameItem
 
     public IGameItemTransaction BeginTransaction() => Begin(coordinated: false);
 
+    internal void RequireWritableTransaction()
+    {
+        lock (_gate)
+        {
+            EnsureOwnerOrIdle();
+            if (_current is null) throw new InvalidOperationException("An active property transaction is required.");
+        }
+    }
+
     private Frame Begin(bool coordinated)
     {
         lock (_gate)
