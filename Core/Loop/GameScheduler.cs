@@ -3,7 +3,7 @@ namespace SpaceBattle.Lib;
 public sealed class GameScheduler
 {
     private readonly object _gate = new();
-    private readonly Queue<Action> _ready = new();
+    private readonly LinkedList<Action> _ready = new();
     private readonly Dictionary<ScheduledGame, List<Action>> _forwardingWaiters = new();
     private readonly HashSet<Scope> _scopes = new();
     private readonly TimeProvider _clock;
@@ -49,6 +49,28 @@ public sealed class GameScheduler
 
     private readonly HashSet<ScheduledGame> _paused = new();
 
+    public int RegisteredGameCount { get { lock (_gate) return _scopes.Count; } }
+
+    private bool TryUnregister(ScheduledGame game)
+    {
+        lock (_gate)
+        {
+            if (game.Removed) return false;
+            game.Removed = true;
+            game.Mailbox.HardStop();
+            _paused.Remove(game);
+            NotifyForwarders(game);
+            if (game.ReadyEntry is { List: not null } entry)
+            {
+                _ready.Remove(entry);
+                game.ReadyEntry = null;
+                game.Scheduled = false;
+            }
+            if (!game.Scheduled) _scopes.Remove(game.Scope);
+            return true;
+        }
+    }
+
     public void SoftStop()
     {
         lock (_gate)
@@ -73,15 +95,15 @@ public sealed class GameScheduler
 
     private void Offer(ScheduledGame game)
     {
-        if (game.Paused || game.Scheduled || game.Mailbox.Size == 0) return;
+        if (game.Removed || game.Paused || game.Scheduled || game.Mailbox.Size == 0) return;
         game.Scheduled = true;
-        _ready.Enqueue(() => RunGame(game));
+        game.ReadyEntry = _ready.AddLast(() => RunGame(game));
         Monitor.Pulse(_gate);
     }
 
     private void ScheduleRetries(List<Action> retries)
     {
-        foreach (var retry in retries) _ready.Enqueue(retry);
+        foreach (var retry in retries) _ready.AddLast(retry);
         Monitor.PulseAll(_gate);
     }
 
@@ -102,7 +124,8 @@ public sealed class GameScheduler
                     if (_stopping && _running == 0) return;
                     Monitor.Wait(_gate);
                 }
-                slice = _ready.Dequeue();
+                slice = _ready.First!.Value;
+                _ready.RemoveFirst();
                 _running++;
             }
 
@@ -121,6 +144,7 @@ public sealed class GameScheduler
 
     private void RunGame(ScheduledGame game)
     {
+        lock (_gate) game.ReadyEntry = null;
         try { new InSeparateScopeCommand(new ActionCommand(() => RunSlice(game)), game.Scope).Execute(); }
         catch
         {
@@ -136,7 +160,8 @@ public sealed class GameScheduler
             lock (_gate)
             {
                 game.Scheduled = false;
-                Offer(game);
+                if (game.Removed) _scopes.Remove(game.Scope);
+                else Offer(game);
             }
         }
     }
@@ -176,6 +201,10 @@ public sealed class GameScheduler
         internal Scope Scope { get; }
         internal bool Scheduled { get; set; }
         internal bool Paused { get; set; }
+        internal bool Removed { get; set; }
+        internal LinkedListNode<Action>? ReadyEntry { get; set; }
+
+        public bool TryUnregister() => _owner.TryUnregister(this);
 
         internal ScheduledGame(GameScheduler owner, Scope scope, int capacity)
         {
@@ -230,6 +259,7 @@ public sealed class GameScheduler
             lock (_owner._gate)
             {
                 _owner.EnsureAccepting();
+                if (Removed) return;
                 Paused = true;
                 _owner._paused.Add(this);
             }
