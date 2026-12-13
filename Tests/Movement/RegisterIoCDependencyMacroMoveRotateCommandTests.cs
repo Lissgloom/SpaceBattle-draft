@@ -14,25 +14,31 @@ public class RegisterIoCDependencyMacroMoveRotateCommandTests : IocFixture
     [Fact]
     public void MacroMove_ResolvesAndExecutesConfiguredCommands()
     {
-        var item = new Mock<IGameItem>().Object;
-        var moveCmdMock = new Mock<SpaceBattle.Lib.ICommand>();
+        var item = new GameItem();
+        var moving = new Mock<IMoving>();
+        var initial = new Point(12, 5);
+        moving.SetupProperty(role => role.Position, initial);
+        moving.SetupGet(role => role.Velocity).Returns(new Vector(-4, 1));
 
         IoC.Resolve<SpaceBattle.Lib.ICommand>(
             "IoC.Register",
             "Specs.Move",
             (object[] _) => new[] { "Commands.Move" }).Execute();
-        IoC.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
-            "Commands.Move",
-            (object[] _) => moveCmdMock.Object).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IMoving", args =>
+        {
+            Assert.Same(item, Assert.Single(args));
+            return moving.Object;
+        }).Execute();
 
+        new RegisterIoCDependencyMoveCommand().Execute();
         new RegisterIoCDependencyMacroMoveRotateCommand().Execute();
 
-        var macro = IoC.Resolve<SpaceBattle.Lib.ICommand>("Macro.Move", item);
+        var macro = Assert.IsType<MacroCommand>(IoC.Resolve<ICommand>("Macro.Move", item));
+        Assert.Same(initial, moving.Object.Position);
         macro.Execute();
 
-        Assert.IsType<MacroCommand>(macro);
-        moveCmdMock.Verify(m => m.Execute(), Times.Once());
+        Assert.Equal(new Point(8, 6), moving.Object.Position);
+        moving.VerifySet(role => role.Position = new Point(8, 6), Times.Once);
     }
 
     [Fact]
