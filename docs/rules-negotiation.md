@@ -71,16 +71,19 @@
 
 ## 3. Поток выполнения, IoC и Scope
 
-. Парсер и каталог разбирают `Ключ = значение` через кодеки.
-. Валидаторы проверяют версию схемы, известность, обязательность, детали диапазона и ограничения оружия.
-. Менеджер принимает проверенную схему, повышает версию и сбрасывает подтверждение; команда подтверждает захваченную версию, стартовый допуск требует текущую подтверждённую версию.
+1. Парсер и каталог разбирают `Ключ = значение` через кодеки.
+2. Валидаторы проверяют версию схемы, известность, обязательность, детали диапазона и ограничения оружия.
+3. Менеджер принимает проверенную схему, повышает версию и сбрасывает подтверждение; команда подтверждает захваченную версию, стартовый допуск требует текущую подтверждённую версию.
 
 Регистрировать schema → validation → versioning: `Rules.Catalog`, `Rules.Parser`, `Rules.Parse`, `Rules.Validator`, `Rules.Validate`, `Rules.ParseAndValidate`, `Rules.Versioning.Manager`, `Rules.Versioning.Confirm`, `Rules.Versioning.StartAdmission`, `Rules.Versioning.Apply`. Каждый модуль публикует один пакет и отклоняет локальные коллизии целиком. `CommandRegistrar` аналогично публикует `Rules.Commands.ParseRules`, `Rules.Commands.ValidateRules`, `Rules.Commands.ConfirmRules`, `Rules.Commands.ApplyConfirmedRules`. `Rules.Parse` и `Rules.ParseAndValidate` требуют строку, `Rules.Validate` и `Rules.Versioning.Manager` — `RuleSet` даже при повторном разрешении. Хост регистрирует менеджер отдельно для каждой игры. `Rules.Versioning.Apply` принимает `IRuleStartAdmission` и положительный номер версии, захватывает текущий Scope и единожды публикует `Rules.Active.Set` и read-only `Rules.Active.Adapter`. Повторная публикация в тот же Scope отклоняется без изменений.
 
 ## 4. Тесты и проверенные сценарии
 
+Исторический Release-снимок `aaffb87c3d4abea60cbfe4a08c04afc56225f6f2` (см. прежний аудит README): **205 тестов**, без падений и пропусков; `-warnaserror` 0/0; `SpaceBattle.Lib` Line 830/830, Branch 487/487. Этот docs-only коммит не включает новый прогон.
 
 Проверены числовые границы, обязательность, отказы схемы, stale confirmation, раздельные менеджеры Scope, пользовательский кодек, неизменяемость и канонизация `SpaceBattle.Rules/1` с длинами в UTF-16 и порядком Ordinal.
+
+Тесты проверяют отказ при подтверждении устаревшей ревизии (stale confirmation) и конкурентное обновление схемы.
 
 ## 5. «Отче наш», границы и шпаргалка
 
@@ -91,5 +94,3 @@
 - **Почему канонизация не склейка строк?** Префиксы длин отделяют ключ, вид, ID кодека и payload, даже если значение содержит перевод строки.
 
 [F-P2-09] Activate only the confirmed revision and exact rules snapshot in an isolated scope.
-
-Release (-warnaserror): 0 errors, 0 warnings. 203 tests, 0 failures, 0 skipped. SpaceBattle.Lib: Line 793/793, Branch 459/459 (100% Line / 100% Branch). Roslyn: 101 files, 0 comments, tokens and directives preserved.
