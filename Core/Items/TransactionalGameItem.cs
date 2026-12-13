@@ -15,6 +15,7 @@ public sealed class TransactionalGameItem : IGameItem
     private long _lastId;
     private int _owner;
     private bool _coordinating;
+    private bool _isPublishing;
 
     public TransactionalGameItem(IAtomicGameItem inner)
     {
@@ -68,6 +69,8 @@ public sealed class TransactionalGameItem : IGameItem
     {
         if (_owner != 0 && _owner != Environment.CurrentManagedThreadId)
             throw new InvalidOperationException("The property transaction belongs to another thread.");
+        if (_isPublishing)
+            throw new InvalidOperationException("The property transaction is publishing.");
     }
 
     public void ExecuteInTransaction(ICommand command)
@@ -96,6 +99,7 @@ public sealed class TransactionalGameItem : IGameItem
 
     private void Finish(Frame frame, bool commit, bool disposing = false)
     {
+        IReadOnlyDictionary<string, object> snapshot;
         lock (_gate)
         {
             if (disposing && frame.Completed) return;
@@ -109,15 +113,21 @@ public sealed class TransactionalGameItem : IGameItem
                 Discard(frame);
                 return;
             }
+            snapshot = new System.Collections.ObjectModel.ReadOnlyDictionary<string, object>(
+                new Dictionary<string, object>(frame.Changes, StringComparer.Ordinal));
+            _isPublishing = true;
         }
         try
         {
-            _inner.Publish(new System.Collections.ObjectModel.ReadOnlyDictionary<string, object>(
-                new Dictionary<string, object>(frame.Changes, StringComparer.Ordinal)));
+            _inner.Publish(snapshot);
         }
         finally
         {
-            lock (_gate) Discard(frame);
+            lock (_gate)
+            {
+                _isPublishing = false;
+                Discard(frame);
+            }
         }
     }
 

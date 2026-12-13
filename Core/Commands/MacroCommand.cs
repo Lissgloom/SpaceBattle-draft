@@ -16,19 +16,20 @@ public sealed class MacroCommand : ICommand
 
     internal MacroCommand WithScope(Scope scope) => new(_commands, scope);
 
-    public void Execute() => Run(() =>
-    {
-        foreach (var command in _commands) command.Execute();
-    });
+    public void Execute() => Run(static command => command.Execute());
 
-    internal void ApplyWithin(ITransactionContext context) => Run(() =>
-    {
-        foreach (var command in _commands) TransactionCoordinator.Apply(command, context);
-    });
+    internal void ApplyWithin(ITransactionContext context) => Run(command => TransactionCoordinator.Apply(command, context));
 
-    private void Run(Action execute)
+    private void Run(Action<ICommand> execute)
     {
-        if (_scope is null) execute();
-        else new InSeparateScopeCommand(new ActionCommand(execute), _scope).Execute();
+        if (_scope is null)
+        {
+            foreach (var command in _commands) execute(command);
+            return;
+        }
+
+        var executionScope = _scope.CreateMacroExecutionScope(IoC.Resolve<Scope>("Scopes.Current"));
+        foreach (var command in _commands)
+            new InSeparateScopeCommand(new ActionCommand(() => execute(command)), executionScope).Execute();
     }
 }

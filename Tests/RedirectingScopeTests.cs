@@ -146,6 +146,99 @@ public sealed class RedirectingScopeTests
     }
 
     [Fact]
+    public async Task NestedMacroPreservesLocalLayersAndIsolatesScopeChangesAcrossPublication()
+    {
+        using var firstRead = new ManualResetEventSlim();
+        using var published = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(10);
+        var v1 = new Scope();
+        var v2 = new Scope();
+        Register(v1, "Version", () => 1);
+        Register(v2, "Version", () => 2);
+        var redirect = new RedirectingScope(v1);
+        var game = new Scope(redirect.Anchor);
+        var child = new Scope(game);
+        Register(child, "Child", () => 20);
+        var fail = false;
+        var failure = new InvalidOperationException();
+        ICommand ResolvePlan() => new CreateMacroCommandStrategy("Outer").Resolve(new object());
+        void RegisterFactory(string key, Func<object[], object> factory) => IoC.Resolve<ICommand>("IoC.Register", key, factory).Execute();
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            new RegisterIoCDependencyMacroCommand().Execute();
+            RegisterFactory("Outer", _ => new[] { "Switch", "Nested" });
+            RegisterFactory("Inner", _ => new[] { "Check" });
+            RegisterFactory("Nested", new CreateMacroCommandStrategy("Inner").Resolve);
+            RegisterFactory("Switch", _ => new ActionCommand(() =>
+            {
+                Assert.Equal(20, IoC.Resolve<int>("Child"));
+                RegisterFactory("Execution", _ => 30);
+                var local = IoC.Resolve<Scope>("Scopes.New");
+                IoC.Resolve<ICommand>("Scopes.Current.Set", local).Execute();
+                RegisterFactory("Private", _ => 40);
+                Assert.Equal(40, IoC.Resolve<int>("Private"));
+                if (fail) throw failure;
+                IoC.Resolve<ICommand>("Scopes.Current.Set", new Scope()).Execute();
+            }));
+            RegisterFactory("Check", _ => new ActionCommand(() =>
+            {
+                Assert.Equal(20, IoC.Resolve<int>("Child"));
+                Assert.Equal(30, IoC.Resolve<int>("Execution"));
+                Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<int>("Private"));
+                Assert.Equal(1, IoC.Resolve<int>("Version"));
+                firstRead.Set();
+                Assert.True(published.Wait(timeout));
+                Assert.Equal(1, IoC.Resolve<int>("Version"));
+            }));
+        }), game).Execute();
+        ICommand plan = null!;
+        new InSeparateScopeCommand(new ActionCommand(() => plan = ResolvePlan()), game).Execute();
+        var worker = Task.Run(() => new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            plan.Execute();
+            Assert.Same(child, IoC.Resolve<Scope>("Scopes.Current"));
+            Assert.Equal(2, IoC.Resolve<int>("Version"));
+            Assert.False(child.ContainsLocalKey("Execution"));
+            fail = true;
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(plan.Execute));
+            Assert.Same(child, IoC.Resolve<Scope>("Scopes.Current"));
+        }), child).Execute());
+        try
+        {
+            Assert.True(firstRead.Wait(timeout));
+            redirect.Publish(v2);
+        }
+        finally
+        {
+            published.Set();
+            await worker.WaitAsync(timeout);
+        }
+    }
+
+    [Fact]
+    public void PinnedMacroUsesItsOwnConfigurationOutsideTheOriginHierarchy()
+    {
+        var config = new Scope();
+        Register(config, "Version", () => 1);
+        var game = new Scope(new RedirectingScope(config).Anchor);
+        ICommand plan = null!;
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            new RegisterIoCDependencyMacroCommand().Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Spec", _ => new[] { "Check" }).Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Check", _ => new ActionCommand(() => Assert.Equal(1, IoC.Resolve<int>("Version")))).Execute();
+            plan = new CreateMacroCommandStrategy("Spec").Resolve(new object());
+        }), game).Execute();
+        var unrelated = new Scope(new Scope());
+        Register(unrelated, "Version", () => 2);
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            plan.Execute();
+            Assert.Equal(2, IoC.Resolve<int>("Version"));
+        }), unrelated).Execute();
+    }
+
+    [Fact]
     public void RejectsNullAndMutableAncestryWithoutChangingActiveParent()
     {
         var original = new Scope();

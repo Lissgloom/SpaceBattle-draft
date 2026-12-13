@@ -234,6 +234,33 @@ public sealed class TransactionalGameItemTests
     }
 
     [Fact]
+    public void PublicationRejectsReentryWithoutLosingTheFrame()
+    {
+        var basic = new GameItem(new Dictionary<string, object> { ["value"] = 1 });
+        var atomic = new Mock<IAtomicGameItem>(MockBehavior.Strict);
+        var item = new TransactionalGameItem(atomic.Object);
+        using var frame = item.BeginTransaction();
+        item.SetProperty("value", 2);
+        atomic.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>())).Callback(
+            (IReadOnlyDictionary<string, object> changes) =>
+            {
+                Assert.Equal(1, basic.GetProperty("value"));
+                Assert.Equal(2, item.GetProperty("value"));
+                Assert.Throws<InvalidOperationException>(() => item.SetProperty("value", 3));
+                Assert.Throws<InvalidOperationException>(() => item.BeginTransaction());
+                Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(new EmptyCommand()));
+                Assert.Throws<InvalidOperationException>(frame.Dispose);
+                basic.Publish(changes);
+            });
+        frame.Commit();
+        Assert.Equal(2, basic.GetProperty("value"));
+        atomic.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>())).Callback(
+            (IReadOnlyDictionary<string, object> changes) => basic.Publish(changes));
+        item.ExecuteInTransaction(new ActionCommand(() => item.SetProperty("value", 4)));
+        Assert.Equal(4, basic.GetProperty("value"));
+    }
+
+    [Fact]
     public void RejectsNullArgumentsAndAuditsAllProductionTypes()
     {
         Assert.Throws<ArgumentNullException>(() => new TransactionalGameItem(null!));

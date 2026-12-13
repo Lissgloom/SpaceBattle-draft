@@ -15,6 +15,7 @@ public sealed class Scope
 
     internal bool IsRedirecting { get; }
     internal List<string>? MacroPath { get; private init; }
+    private Scope? MacroOrigin { get; init; }
     internal bool HasPinnedRedirect { get; private init; }
     public Scope? Parent => Volatile.Read(ref _parent);
     internal void PublishParent(Scope parent) => Volatile.Write(ref _parent, parent);
@@ -30,9 +31,9 @@ public sealed class Scope
         lock (_registrationGate) _frozen = true;
     }
 
-    internal Scope PinForMacro() => PinChain(this, []);
+    internal Scope PinForMacro() => PinChain(this, [], this);
 
-    private static Scope PinChain(Scope source, List<string>? path = null)
+    private static Scope PinChain(Scope source, List<string>? path = null, Scope? origin = null)
     {
         var parent = source.Parent is { } ancestor ? PinChain(ancestor) : null;
         return new Scope(parent)
@@ -40,8 +41,22 @@ public sealed class Scope
             _dependencies = Volatile.Read(ref source._dependencies),
             _frozen = true,
             MacroPath = path,
+            MacroOrigin = origin,
             HasPinnedRedirect = source.IsRedirecting || parent?.HasPinnedRedirect == true
         };
+    }
+
+    internal Scope CreateMacroExecutionScope(Scope current) => new(RebaseLocalScopes(current) ?? this);
+
+    private Scope? RebaseLocalScopes(Scope current)
+    {
+        if (ReferenceEquals(current, this)) return this;
+        if (ReferenceEquals(current, MacroOrigin)) return this;
+        if (current.Parent is not { } ancestor) return null;
+        var parent = RebaseLocalScopes(ancestor);
+        if (parent is null) return null;
+        if (ReferenceEquals(ancestor, parent)) return current;
+        return new Scope(parent) { _dependencies = Volatile.Read(ref current._dependencies) };
     }
 
     private void EnsureWritable()
