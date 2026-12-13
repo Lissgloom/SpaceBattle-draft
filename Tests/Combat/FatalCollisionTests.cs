@@ -4,8 +4,59 @@ using Xunit;
 
 namespace SpaceBattle.Tests;
 
-public sealed class FatalCollisionTests
+public sealed class FatalCollisionTests : IocFixture
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void RegisteredFatalImpactIgnoresHealthAndPublishesOnlyOnSuccess(bool reject, bool observe)
+    {
+        ArchitectureContractAssert.GameCommand<DisableOnImpactCommand>();
+        var raw = new GameItem(new Dictionary<string, object> { ["health"] = 1000, ["active"] = true });
+        var storage = new Mock<IAtomicGameItem>();
+        storage.Setup(x => x.GetProperty(It.IsAny<string>())).Returns(raw.GetProperty);
+        var failure = new InvalidOperationException("Publication rejected.");
+        storage.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback<IReadOnlyDictionary<string, object>>(changes =>
+            {
+                Assert.Equal(2, changes.Count);
+                Assert.Equal(true, raw.GetProperty("active"));
+                if (reject) throw failure;
+                raw.Publish(changes);
+            });
+        var journal = new TransactionalGameItem(storage.Object);
+        var target = new Mock<IFatalImpactTarget>();
+        target.SetupSet(x => x.IsActive = false).Callback(() => journal.SetProperty("active", false));
+        var outcome = new Mock<IGameOverCheckable>();
+        outcome.SetupGet(x => x.ActiveTeams).Returns(() => (bool)journal.GetProperty("active") ? ["A", "B"] : new[] { "A" });
+        outcome.Setup(x => x.StageResult(It.IsAny<GameOverResult>())).Callback<GameOverResult>(
+            result => journal.SetProperty(GameOverResult.PropertyName, result));
+        var observer = new Mock<IGameOverObserver>();
+        var winner = new GameOverResult(true, "A");
+        observer.Setup(x => x.Notify(winner)).Callback(() => Assert.Equal(winner, raw.GetProperty(GameOverResult.PropertyName)));
+
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IFatalImpactTarget", (Func<object[], object>)(_ => target.Object)).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IGameOverCheckable", (Func<object[], object>)(_ => outcome.Object)).Execute();
+        new RegisterIoCDependencyCombatCommand().Execute();
+        const string key = "Commands.Combat.FatalImpact";
+        Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>(key));
+        var impact = observe ? IoC.Resolve<ICommand>(key, journal, observer.Object) : IoC.Resolve<ICommand>(key, journal);
+        if (reject)
+        {
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(impact.Execute));
+            Assert.Throws<KeyNotFoundException>(() => raw.GetProperty(GameOverResult.PropertyName));
+        }
+        else
+        {
+            impact.Execute();
+            Assert.Equal(winner, raw.GetProperty(GameOverResult.PropertyName));
+        }
+        Assert.Equal(reject, raw.GetProperty("active"));
+        Assert.Equal(1000, raw.GetProperty("health"));
+        observer.Verify(x => x.Notify(winner), observe && !reject ? Times.Once() : Times.Never());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
