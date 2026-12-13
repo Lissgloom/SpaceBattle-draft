@@ -90,9 +90,17 @@ public sealed class RepeaterLifecycleTests
         var queue = new TestReceiver();
         var wrapper = new CommandInjectableCommand();
         var error = new InvalidOperationException("Step rejected");
-        var repeater = new RepeaterCommand(new ActionCommand(() => throw error), queue, wrapper, 3);
+        var attempts = 0;
+        var repeater = new RepeaterCommand(new ActionCommand(() =>
+        {
+            if (++attempts == 1) throw error;
+        }), queue, wrapper, 2);
         wrapper.Inject(repeater);
         Assert.Same(error, Assert.Throws<InvalidOperationException>(wrapper.Execute));
+        Assert.Empty(queue.Pending);
+        wrapper.Execute();
+        wrapper.Execute();
+        Assert.Equal(2, attempts);
         Assert.Empty(queue.Pending);
     }
 
@@ -101,10 +109,96 @@ public sealed class RepeaterLifecycleTests
     {
         var queue = new TestReceiver();
         var steps = 0;
-        var repeater = new RepeaterCommand(new ActionCommand(() => steps++), queue, new CommandInjectableCommand(), 1);
+        var wrapper = new CommandInjectableCommand();
+        var repeater = new RepeaterCommand(new ActionCommand(() => steps++), queue, wrapper, 1);
+        repeater.Execute();
+        Assert.Equal(0, steps);
+        wrapper.Inject(repeater);
         repeater.Execute();
         repeater.Execute();
         Assert.Equal(1, steps);
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
+    public async Task ConcurrentExecutionCannotReserveTheLastAttemptTwice()
+    {
+        using var entered = new Barrier(2);
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(5);
+        var queue = new TestReceiver();
+        var wrapper = new CommandInjectableCommand();
+        var steps = 0;
+        var repeater = new RepeaterCommand(new ActionCommand(() =>
+        {
+            if (Interlocked.Increment(ref steps) != 1) return;
+            Assert.True(entered.SignalAndWait(timeout));
+            Assert.True(release.Wait(timeout));
+        }), queue, wrapper, 1);
+        wrapper.Inject(repeater);
+        var worker = Task.Run(wrapper.Execute);
+        try
+        {
+            Assert.True(entered.SignalAndWait(timeout));
+            Assert.Throws<InvalidOperationException>(wrapper.Execute);
+        }
+        finally
+        {
+            release.Set();
+            await worker.WaitAsync(timeout);
+        }
+        wrapper.Execute();
+        Assert.Equal(1, steps);
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
+    public void RecursiveExecutionDoesNotConsumeAnExtraAttempt()
+    {
+        var queue = new TestReceiver();
+        var wrapper = new CommandInjectableCommand();
+        var steps = 0;
+        var repeater = new RepeaterCommand(new ActionCommand(() =>
+        {
+            if (++steps == 1) Assert.Throws<InvalidOperationException>(wrapper.Execute);
+        }), queue, wrapper, 2);
+        wrapper.Inject(repeater);
+        wrapper.Execute();
+        Assert.Same(wrapper, queue.Pending.Dequeue());
+        wrapper.Execute();
+        Assert.Equal(2, steps);
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
+    public async Task StopOnAnotherThreadDuringTheStepPreventsRequeue()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(5);
+        var queue = new TestReceiver();
+        var wrapper = new CommandInjectableCommand();
+        var repeater = new RepeaterCommand(new ActionCommand(() =>
+        {
+            entered.Set();
+            Assert.True(release.Wait(timeout));
+        }), queue, wrapper, 2);
+        var state = new State(wrapper, queue, repeater);
+        new StartCommand(state).Execute();
+        var command = queue.Pending.Dequeue();
+        var worker = Task.Run(command.Execute);
+        try
+        {
+            Assert.True(entered.Wait(timeout));
+            new StopCommand(state).Execute();
+        }
+        finally
+        {
+            release.Set();
+            await worker.WaitAsync(timeout);
+        }
+        repeater.Execute();
+        Assert.Null(state.ActiveCommand);
         Assert.Empty(queue.Pending);
     }
 
