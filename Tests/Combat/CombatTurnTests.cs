@@ -97,11 +97,62 @@ public sealed class CombatTurnTests : IocFixture
         if (observe)
         {
             var command = IoC.Resolve<ICommand>("Commands.Combat.Turn", journal, new Observer(_ => throw failure));
-            Assert.Same(failure, Assert.Throws<InvalidOperationException>(command.Execute));
+            Assert.Same(failure, Assert.Throws<CombatNotificationException>(command.Execute).InnerException);
         }
         else IoC.Resolve<ICommand>("Commands.Combat.Turn", journal).Execute();
         Assert.Equal(new GameOverResult(true, null), item.GetProperty(GameOverResult.PropertyName));
     }
+
+    [Fact]
+    public async Task DelayedNotificationKeepsTheResultOfItsOwnCommit()
+    {
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(5);
+        var raw = new GameItem();
+        var storage = new Moq.Mock<IAtomicGameItem>(Moq.MockBehavior.Strict);
+        var a = new GameOverResult(true, "A");
+        var b = new GameOverResult(true, "B");
+        var firstThread = 0;
+        void Pause()
+        {
+            reached.Set();
+            Assert.True(release.Wait(timeout));
+        }
+        storage.Setup(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback<IReadOnlyDictionary<string, object>>(raw.Publish);
+        storage.Setup(x => x.GetProperty(GameOverResult.PropertyName)).Returns(() =>
+        {
+            if (Environment.CurrentManagedThreadId == firstThread) Pause();
+            return raw.GetProperty(GameOverResult.PropertyName);
+        });
+        var item = new TransactionalGameItem(storage.Object);
+        CombatTurnCommand Turn(GameOverResult result, Action<GameOverResult> notify) => new(new Context(item,
+            [new ActionCommand(() => item.SetProperty(GameOverResult.PropertyName, result))], new Observer(notify)));
+        var first = Turn(a, result => { Pause(); Assert.Same(a, result); });
+        var worker = Task.Factory.StartNew(() =>
+        {
+            firstThread = Environment.CurrentManagedThreadId;
+            first.Execute();
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Assert.True(reached.Wait(timeout));
+            Assert.Same(a, raw.GetProperty(GameOverResult.PropertyName));
+            var notified = false;
+            Turn(b, result => { Assert.Same(b, result); notified = true; }).Execute();
+            Assert.True(notified);
+            Assert.Same(b, raw.GetProperty(GameOverResult.PropertyName));
+        }
+        finally
+        {
+            release.Set();
+            await worker.WaitAsync(timeout);
+        }
+    }
+
+    private sealed record Context(TransactionalGameItem Item, IReadOnlyList<ICommand> Steps, IGameOverObserver? Observer)
+        : ICombatTurnContext;
 
     private sealed class Observer(Action<GameOverResult> notify) : IGameOverObserver
     {
