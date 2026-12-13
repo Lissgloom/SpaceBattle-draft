@@ -4,10 +4,18 @@ public sealed class AgentTurnCoordinator : IDiagnosticAgentTurnCoordinator
 {
     private readonly IGenerationValidator _validator;
     private readonly IAgentActionRouter _router;
-    private readonly HashSet<(string Game, string Agent)> _accepted = [];
-    private readonly Dictionary<string, long> _turns = new(StringComparer.Ordinal);
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Turn> _turns = new(StringComparer.Ordinal);
     public AgentTurnCoordinator(IGenerationValidator validator, IAgentActionRouter router) { ArgumentNullException.ThrowIfNull(validator); ArgumentNullException.ThrowIfNull(router); _validator = validator; _router = router; }
     public bool Accept(AgentActionMessage message) => Handle(message) == MessageHandlingResult.Accepted;
+
+    public int TrackedGameCount { get { lock (_gate) return _turns.Count; } }
+
+    public bool Remove(string gameId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+        lock (_gate) return _turns.Remove(gameId);
+    }
 
     public MessageHandlingResult Handle(AgentActionMessage message)
     {
@@ -23,14 +31,24 @@ public sealed class AgentTurnCoordinator : IDiagnosticAgentTurnCoordinator
 
     private MessageHandlingResult RouteOnce(AgentActionMessage message)
     {
-        if (!_turns.TryGetValue(message.GameId, out var previous) || previous != message.Generation)
+        Turn turn;
+        lock (_gate)
         {
-            _accepted.RemoveWhere(key => key.Game == message.GameId);
-            _turns[message.GameId] = message.Generation;
+            if (!_turns.TryGetValue(message.GameId, out turn!) || turn.Generation != message.Generation)
+                _turns[message.GameId] = turn = new Turn(message.Generation);
+            if (!turn.Agents.Add(message.AgentId)) return MessageHandlingResult.RejectedDuplicate;
         }
-        var key = (message.GameId, message.AgentId);
-        if (!_accepted.Add(key)) return MessageHandlingResult.RejectedDuplicate;
-        try { _router.Route(message); } catch { _accepted.Remove(key); throw; }
+        try { _router.Route(message); }
+        catch
+        {
+            lock (_gate) turn.Agents.Remove(message.AgentId);
+            throw;
+        }
         return MessageHandlingResult.Accepted;
+    }
+
+    private sealed record Turn(long Generation)
+    {
+        public HashSet<string> Agents { get; } = new(StringComparer.Ordinal);
     }
 }
