@@ -51,6 +51,9 @@ public sealed class FuelStagingTests : IocFixture
             Assert.Equal(new Point(6, 6), x.GetProperty("position"));
             Assert.Equal(10, basic.GetProperty("fuel"));
             Assert.Equal(start, basic.GetProperty("position"));
+            var reader = Task.Factory.StartNew(() => (item.GetProperty("fuel"), item.GetProperty("position")),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.Equal(((object)10, (object)start), reader.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult());
             if (failMove) throw error;
         }));
 
@@ -65,6 +68,27 @@ public sealed class FuelStagingTests : IocFixture
         Assert.Equal(fail ? start : new Point(6, 6), basic.GetProperty("position"));
         Assert.Equal(fail ? 0 : 1, external);
         storage.Verify(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>()), failMove ? Moq.Times.Never() : Moq.Times.Once());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NestedMoveRejectsUnstagedTargetsBeforeWriting(bool shared)
+    {
+        var start = new Point(4, 5);
+        var item = new GameItem(new Dictionary<string, object>
+        {
+            ["Position"] = start, ["Angle"] = new Angle(2), ["Speed"] = 10,
+            ["Fuel"] = 8, ["FuelConsumption"] = 3
+        });
+        new RegisterIoCDependencyFuelCommand().Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IFuelCheckable", args => new ScalarFuelRole((IGameItem)args[0])).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IFuelBurnable", args => new ScalarFuelRole((IGameItem)args[0])).Execute();
+        IGameItem target = shared ? new TransactionalGameItem(item) : item;
+        var operation = Assert.IsAssignableFrom<ITransactionalOperation>(IoC.Resolve<ICommand>("Macro.MoveWithFuel", target));
+        Assert.Throws<InvalidOperationException>(new TransactionalMacroCommand([operation]).Execute);
+        Assert.Equal(8, item.GetProperty("Fuel"));
+        Assert.Equal(start, item.GetProperty("Position"));
     }
 
     [Fact]

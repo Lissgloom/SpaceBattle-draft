@@ -33,11 +33,14 @@
 . Спецификация движения задаёт шаги; стратегия разрешает команды и адаптеры, а обратимые операции регистрируют компенсации до изменения.
 . `TransactionalMacroCommand` выполняет план и при сбое пробует восстановить состояние.
 
-Регистрации: `Commands.CheckFuel`, `Commands.BurnFuel`, `Commands.Refuel`, `Specs.MoveWithFuel`, `Macro.MoveWithFuel`, `Fuel.Transaction.Check`, `Fuel.Transaction.Burn`, `Fuel.Transaction.Move`, `Strategies.Velocity`; зависимости: `Adapters.IFuelCheckable`, `Adapters.IFuelBurnable`, `Adapters.IRefuelable`, `Adapters.IMoving`, `Commands.Move`, `Commands.TransactionalMacro`. Регистрируются в нужном `Scope`.
+- Полный регистратор в текущем Scope публикует `Commands.CheckFuel`, `Commands.BurnFuel`, `Commands.Refuel`, `Commands.TransactionalMacro`, `Specs.MoveWithFuel`, `Macro.MoveWithFuel`, `Fuel.Transaction.Check`, `Fuel.Transaction.Burn`, `Fuel.Transaction.Move`, `Fuel.Velocity.FromScalar` и `Strategies.Velocity`.
+- Отдельный `RegisterIoCDependencyVelocityStrategyCommand` публикует только `Strategies.Velocity`.
+- Адаптеры потребителя: `Adapters.IFuelCheckable`, `Adapters.IFuelBurnable` для движения и `Adapters.IRefuelable` для заправки. `Adapters.IMoving` и `Commands.Move` нужны только при отсутствии скалярной скорости.
+- Вложенный `Apply` для атомарной цели требует общий `TransactionalGameItem` с открытой рамкой на текущем потоке. Сырая атомарная цель поддерживает только самостоятельный `Execute`; неатомарная цель получает компенсации без изоляции.
 
 ## 4. Тесты и проверенные сценарии
 
-Локальный Release-прогон: **127 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 410/410 · 214/214. Roslyn: 58 исходников, 0 комментариев, токены и директивы сохранены.
+Локальный Release-прогон: **139 тестов**, без падений и пропусков; `-warnaserror` 0/0. `SpaceBattle.Lib`: **100% / 100%**, Line / Branch: 492/492 · 276/276. Roslyn: 60 исходников, 0 комментариев, токены и директивы сохранены.
 
 Регистратор публикует весь топливный пакет вместе с `Commands.TransactionalMacro` одной операцией. Фабрики отсекают неверную арность до обращения к адаптерам. Проверены недостаток топлива, отрицательные значения, заправка за пределом `int.MaxValue`, компенсация после отказа движения и после отказа атомарной публикации, а также разрешение скорости по дискретному углу и скалярной скорости.
 

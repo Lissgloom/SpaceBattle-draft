@@ -57,7 +57,7 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
                 var operations = IoC.Resolve<string[]>("Specs.MoveWithFuel")
                     .Select(key => IoC.Resolve<ITransactionalOperation>(key, staged ?? target)).ToArray();
                 var plan = IoC.Resolve<ICommand>(RegisterIoCDependencyTransactionalMacroCommand.Key, (object)operations);
-                return staged is null ? plan : new StagedFuelMacroCommand(staged, plan);
+                return staged is null ? plan : new StagedFuelMacroCommand(staged, plan, ReferenceEquals(staged, target));
             }
         }).Execute();
     }
