@@ -171,10 +171,15 @@ public sealed class StorageSessionTransferTests : IocFixture
         var link = Assert.IsType<StorageCommandLink>(actor.GetProperty("active"));
         Assert.Equal(second, link.Id);
         Assert.NotSame(source.Entities.Retrieve("actor").GetProperty("active"), link);
-        Assert.True(restored.TryExecuteNext());
+        var caller = IoC.Resolve<Scope>("Scopes.Current");
+        link.Execute();
+        Assert.Same(caller, IoC.Resolve<Scope>("Scopes.Current"));
+        Assert.Equal(2, restored.PendingCount);
         Assert.Equal(1, actor.GetProperty("count"));
         Assert.True(restored.TryExecuteNext());
         Assert.Equal(2, actor.GetProperty("count"));
+        Assert.True(restored.TryExecuteNext());
+        Assert.Equal(3, actor.GetProperty("count"));
         Assert.Throws<KeyNotFoundException>(() => restored.Enqueue(new("invoke", JsonSerializer.SerializeToElement(second))));
     }
 
@@ -210,6 +215,7 @@ public sealed class StorageSessionTransferTests : IocFixture
         public ICommand Decode(JsonElement payload, IGameEntityReader entities) => new ActionCommand(() =>
         {
             var actor = entities.Retrieve("actor");
+            Assert.Same(actor.GetProperty("runtimeScope"), IoC.Resolve<Scope>("Scopes.Current"));
             actor.SetProperty("count", checked((int)actor.GetProperty("count") + 1));
         });
     }

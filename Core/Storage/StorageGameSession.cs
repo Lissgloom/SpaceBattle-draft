@@ -111,7 +111,7 @@ public sealed class StorageGameSession
         {
             CheckOwner();
             if (_migrating) throw new InvalidOperationException("Cannot execute a link during transfer.");
-            command.Execute();
+            new InSeparateScopeCommand(command, Scope).Execute();
         }
     }
 
