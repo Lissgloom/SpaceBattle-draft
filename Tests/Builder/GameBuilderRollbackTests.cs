@@ -70,27 +70,28 @@ public sealed class GameBuilderRollbackTests : IocFixture
         using var preparing = new ManualResetEventSlim();
         using var observed = new ManualResetEventSlim();
         var timeout = TimeSpan.FromSeconds(10);
-        var store = new DelegateSessionEntityStore(external.Save, external.Remove, external.Retrieve, batch =>
+        var store = new DelegateSessionEntityStore((id, item) =>
         {
-            var entries = batch.ToArray();
-            Assert.Equal("existing", entries[0].Key);
-            Assert.Equal("new", entries[1].Key);
-            preparing.Set();
-            Assert.True(observed.Wait(timeout));
-            if (fail) throw primary;
-            external.SaveBatch(batch);
-        });
+            external.Save(id, item);
+            if (id == "new")
+            {
+                preparing.Set();
+                Assert.True(observed.Wait(timeout));
+                if (fail) throw primary;
+            }
+        }, external.Remove, external.Retrieve);
         Register("Game.Repository.Create", _ => store);
         var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
         var reader = Task.Run(() =>
         {
-            try
+            Assert.True(preparing.Wait(timeout));
+            observed.Set();
+            if (fail)
             {
-                Assert.True(preparing.Wait(timeout));
                 Assert.Same(previous, store.Retrieve("existing"));
                 Assert.Throws<KeyNotFoundException>(() => store.Retrieve("new"));
             }
-            finally { observed.Set(); }
+            else Assert.NotSame(previous, store.Retrieve("existing"));
         });
         if (fail)
         {
@@ -157,11 +158,10 @@ public sealed class GameBuilderRollbackTests : IocFixture
         var target = new Mock<ISessionEntitiesBuildable>();
         new PopulateSessionEntitiesBuildCommand(target.Object).Execute();
         target.Verify(x => x.PopulateEntities(It.IsAny<ITransactionContext>()), Times.Once);
-        Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore(null!, _ => { }, _ => new GameItem(), _ => { }));
-        Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore((_, _) => { }, null!, _ => new GameItem(), _ => { }));
-        Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore((_, _) => { }, _ => { }, null!, _ => { }));
-        Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore((_, _) => { }, _ => { }, _ => new GameItem(), null!));
-        var store = new DelegateSessionEntityStore((_, _) => { }, _ => { }, _ => new GameItem(), _ => { });
+        Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore(null!, _ => { }, _ => new GameItem()));
+        Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore((_, _) => { }, null!, _ => new GameItem()));
+        Assert.Throws<ArgumentNullException>(() => new DelegateSessionEntityStore((_, _) => { }, _ => { }, null!));
+        var store = new DelegateSessionEntityStore((_, _) => { }, _ => { }, _ => new GameItem());
         store.Save("id", new GameItem());
         store.Remove("id");
     }

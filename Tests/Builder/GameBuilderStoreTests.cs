@@ -5,6 +5,33 @@ namespace SpaceBattle.Tests;
 
 public class GameBuilderStoreTests : IocFixture
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedSecondWriteUndoesNewAndOverwrittenKeys(bool rollbackFails)
+    {
+        var previous = new GameItem();
+        var update = new GameItem();
+        var external = new Dictionary<string, IGameItem> { ["existing"] = previous };
+        var primary = new InvalidOperationException("write failed");
+        var rollback = new InvalidOperationException("restore failed");
+        var store = new DelegateSessionEntityStore((id, item) =>
+        {
+            external[id] = item;
+            if (id == "existing" && ReferenceEquals(item, update)) throw primary;
+            if (rollbackFails && ReferenceEquals(item, previous)) throw rollback;
+        }, id => external.Remove(id), id => external[id]);
+        void Publish() => store.SaveBatch([new("new", update), new("existing", update)]);
+        if (rollbackFails)
+        {
+            var errors = Assert.Throws<AggregateException>(Publish).InnerExceptions;
+            Assert.Collection(errors, e => Assert.Same(primary, e), e => Assert.Same(rollback, e));
+        }
+        else Assert.Same(primary, Assert.Throws<InvalidOperationException>(Publish));
+        Assert.Same(previous, store.Retrieve("existing"));
+        Assert.Throws<KeyNotFoundException>(() => store.Retrieve("new"));
+    }
+
     [Fact]
     public void InvalidSecondEntryDoesNotPublishFirstEntry()
     {
