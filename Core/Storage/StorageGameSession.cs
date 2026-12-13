@@ -13,6 +13,7 @@ public sealed class StorageGameSession
     private bool _migrating;
     private Ownership _ownership;
     private bool _restoring;
+    private int _callbackDepth;
 
     private enum Ownership { Staged, Active, Retired, Aborted }
 
@@ -79,7 +80,7 @@ public sealed class StorageGameSession
         {
             CheckOwner();
             var entry = Prepare(descriptor);
-            try { InScope(Scope, () => { Decode(entry); return true; }); }
+            try { InvokeCallback(() => { Decode(entry); return true; }); }
             catch { _links.Remove(entry.Descriptor.Id); throw; }
             _pending.Enqueue(entry);
         }
@@ -111,7 +112,7 @@ public sealed class StorageGameSession
         {
             CheckOwner();
             if (_migrating) throw new InvalidOperationException("Cannot execute a link during transfer.");
-            new InSeparateScopeCommand(command, Scope).Execute();
+            InvokeCallback(() => { command.Execute(); return true; });
         }
     }
 
@@ -158,9 +159,9 @@ public sealed class StorageGameSession
             CheckOwner();
             if (_migrating) throw new InvalidOperationException("Cannot detach a link during transfer.");
             var item = Repository.Retrieve(entityId);
-            var codec = _profile.GetProperties(entityId)[propertyName];
-            InScope(Scope, () =>
+            InvokeCallback(() =>
             {
+                var codec = _profile.GetProperties(entityId)[propertyName];
                 if (ValueCodec(codec) is not StorageCommandLinkCodec)
                     throw new InvalidOperationException("Only properties using StorageCommandLinkCodec support detachment.");
                 item.SetProperty(propertyName, new StorageDetachedCommandReference());
@@ -177,7 +178,7 @@ public sealed class StorageGameSession
             CheckOwner();
             if (!_pending.TryDequeue(out var entry)) return false;
             _links.Remove(entry.Descriptor.Id);
-            new InSeparateScopeCommand(entry.Command, Scope).Execute();
+            entry.Command.Execute();
             return true;
         }
     }
@@ -187,6 +188,7 @@ public sealed class StorageGameSession
         lock (_gate)
         {
             CheckOwner();
+            CheckSnapshotBoundary();
             return Capture();
         }
     }
@@ -199,6 +201,7 @@ public sealed class StorageGameSession
         lock (_gate)
         {
             CheckOwner();
+            CheckSnapshotBoundary();
             if (_migrating) throw new InvalidOperationException("Transfer is already in progress.");
             snapshot = Capture();
             prefix = _pending.Count;
@@ -268,7 +271,7 @@ public sealed class StorageGameSession
         }
     }
 
-    private byte[] Capture() => InScope(Scope, () =>
+    private byte[] Capture() => InvokeCallback(() =>
     {
         var pending = _pending.ToArray();
         var savedLinks = pending.ToDictionary(entry => entry.Descriptor.Id, entry => entry.Command);
@@ -301,6 +304,19 @@ public sealed class StorageGameSession
     }
 
     private static IStorageValueCodec ValueCodec(string id) => IoC.Resolve<IStorageValueCodec>("Storage.Values." + id);
+
+    private void CheckSnapshotBoundary()
+    {
+        if (_callbackDepth != 0)
+            throw new InvalidOperationException("Cannot save or transfer a session from a running command, codec or profile callback.");
+    }
+
+    private T InvokeCallback<T>(Func<T> callback)
+    {
+        _callbackDepth++;
+        try { return InScope(Scope, callback); }
+        finally { _callbackDepth--; }
+    }
 
     private void CheckOwner()
     {

@@ -353,6 +353,38 @@ public sealed class StorageSessionTransferTests : IocFixture
     public void InvalidSnapshotsFailBeforePublishingSession(string json) =>
         Assert.Throws<InvalidDataException>(() => StorageGameSession.Restore(System.Text.Encoding.UTF8.GetBytes(json), Parent(1)));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SnapshotAndTransferRejectReentryFromCommandsAndCodecs(bool fromCodec)
+    {
+        StorageGameSession? source = null;
+        var attempted = 0;
+        void Reenter(int amount)
+        {
+            if (amount != 3) return;
+            attempted++;
+            Assert.Contains("running command", Assert.Throws<InvalidOperationException>(() => source!.Save()).Message);
+            Assert.Contains("running command", Assert.Throws<InvalidOperationException>(() =>
+                source!.Transfer(_ => throw new NotSupportedException("Destination must not be prepared."))).Message);
+        }
+
+        var parent = Parent(1, fromCodec ? Reenter : null, fromCodec ? null : Reenter);
+        source = StorageGameSession.Restore(Seed(), parent);
+        Enqueue(source, 3);
+        Enqueue(source, 4);
+        Assert.True(source.TryExecuteNext());
+        Assert.True(source.TryExecuteNext());
+        Assert.Equal(1, attempted);
+        Assert.Equal(10, Value(source));
+        Assert.Equal(1, source.PendingCount);
+        Assert.NotEmpty(source.Save());
+        var destination = source.Transfer(prepare => prepare(Parent(1)));
+        Assert.False(source.TryExecuteNext());
+        Assert.True(destination.TryExecuteNext());
+        Assert.Equal(14, Value(destination));
+    }
+
     private static int Value(StorageGameSession session) => (int)session.Entities.Retrieve("target").GetProperty("count");
 
     private static T OnWorker<T>(Func<T> action)
@@ -377,15 +409,15 @@ public sealed class StorageSessionTransferTests : IocFixture
          new("target", [new("count", "int", JsonSerializer.SerializeToElement(5))])],
         [new("increment", JsonSerializer.SerializeToElement(new Increment("actor", 2)))]));
 
-    private static Scope Parent(int scale, Action<int>? onDecode = null)
+    private static Scope Parent(int scale, Action<int>? onDecode = null, Action<int>? onExecute = null)
     {
         var scope = new Scope(IoC.Resolve<Scope>("Scopes.Current"));
         new InSeparateScopeCommand(new ActionCommand(() => IoC.Resolve<ICommand>("IoC.Register",
-            "Storage.Profiles.battle-v1", _ => new Profile(scale, onDecode)).Execute()), scope).Execute();
+            "Storage.Profiles.battle-v1", _ => new Profile(scale, onDecode, onExecute)).Execute()), scope).Execute();
         return scope;
     }
 
-    private sealed class Profile(int scale, Action<int>? onDecode) : IStorageProfile
+    private sealed class Profile(int scale, Action<int>? onDecode, Action<int>? onExecute = null) : IStorageProfile
     {
         public IReadOnlyDictionary<string, string> GetProperties(string id) => id == "target"
             ? new Dictionary<string, string> { ["count"] = "int" }
@@ -395,7 +427,7 @@ public sealed class StorageSessionTransferTests : IocFixture
         {
             ["Storage.Values.int"] = _ => new CounterCodec(),
             ["Storage.Values.reference"] = _ => new ReferenceCodec(),
-            ["Storage.Commands.increment"] = _ => new IncrementCodec(onDecode),
+            ["Storage.Commands.increment"] = _ => new IncrementCodec(onDecode, onExecute),
             ["Storage.Test.Scale"] = _ => scale
         }).Execute();
     }
@@ -415,14 +447,18 @@ public sealed class StorageSessionTransferTests : IocFixture
 
     private sealed record Increment(string Id, int Amount);
 
-    private sealed class IncrementCodec(Action<int>? onDecode) : IStorageCommandCodec
+    private sealed class IncrementCodec(Action<int>? onDecode, Action<int>? onExecute) : IStorageCommandCodec
     {
         public ICommand Decode(JsonElement payload, IGameEntityReader entities)
         {
             var data = payload.Deserialize<Increment>()!;
             onDecode?.Invoke(data.Amount);
             var target = (IGameItem)entities.Retrieve(data.Id).GetProperty("link");
-            return new ActionCommand(() => target.SetProperty("count", (int)target.GetProperty("count") + data.Amount * IoC.Resolve<int>("Storage.Test.Scale")));
+            return new ActionCommand(() =>
+            {
+                onExecute?.Invoke(data.Amount);
+                target.SetProperty("count", (int)target.GetProperty("count") + data.Amount * IoC.Resolve<int>("Storage.Test.Scale"));
+            });
         }
     }
 }
