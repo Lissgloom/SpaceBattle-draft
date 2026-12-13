@@ -13,6 +13,7 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
             ["Commands.CheckFuel"] = args => new CheckFuelCommand(IoC.Resolve<IFuelCheckable>("Adapters.IFuelCheckable", Target(args, "Commands.CheckFuel"))),
             ["Commands.BurnFuel"] = args => new BurnFuelCommand(IoC.Resolve<IFuelBurnable>("Adapters.IFuelBurnable", Target(args, "Commands.BurnFuel"))),
             ["Commands.Refuel"] = args => new RefuelCommand(IoC.Resolve<IRefuelable>("Adapters.IRefuelable", Target(args, "Commands.Refuel"))),
+            ["Commands.TransferFuel"] = args => new TransferFuelCommand(IoC.Resolve<IFuelTransferable>("Adapters.IFuelTransferable", Target(args, "Commands.TransferFuel"))),
             [RegisterIoCDependencyTransactionalMacroCommand.Key] = RegisterIoCDependencyTransactionalMacroCommand.Create,
             ["Specs.MoveWithFuel"] = args => args is []
                 ? new[] { "Fuel.Transaction.Check", "Fuel.Transaction.Burn", "Fuel.Transaction.Move" }
