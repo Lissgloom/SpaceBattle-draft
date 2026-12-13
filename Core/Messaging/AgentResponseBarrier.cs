@@ -55,17 +55,11 @@ public sealed class AgentResponseBarrier
     {
         lock (_gate)
         {
-            if (!accepted) _remaining.Add(agent);
             _pending--;
-            FinishIfReady();
+            if (_timedOut) return;
+            if (!accepted) _remaining.Add(agent);
+            if (_pending == 0 && _remaining.Count == 0) _finished.SetResult(true);
         }
-    }
-
-    private void FinishIfReady()
-    {
-        if (_pending != 0) return;
-        if (_timedOut) _finished.TrySetResult(false);
-        else if (_remaining.Count == 0) _finished.SetResult(true);
     }
 
     private async Task<bool> WaitAndWakeAsync(TimeSpan timeout, TimeProvider clock, ICommand wake)
@@ -75,8 +69,7 @@ public sealed class AgentResponseBarrier
         {
             lock (_gate)
             {
-                _timedOut = true;
-                FinishIfReady();
+                _timedOut = _finished.TrySetResult(false);
             }
         }
         var result = await _finished.Task.ConfigureAwait(false);

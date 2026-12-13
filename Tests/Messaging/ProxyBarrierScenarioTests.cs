@@ -6,6 +6,49 @@ namespace SpaceBattle.Tests;
 
 public sealed class ProxyBarrierScenarioTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeadlineWakesWhileDeliveryIsStillBlocked(bool fail)
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var watchdog = TimeSpan.FromSeconds(5);
+        var clock = new TurnClock();
+        var state = new GameGenerationState();
+        state.Advance("game", 1);
+        var wakes = 0;
+        var effects = 0;
+        var barrier = new AgentResponseBarrier(1, ["AgentA"], TimeSpan.FromSeconds(1), clock,
+            new ActionCommand(() => Interlocked.Increment(ref wakes)));
+        var target = new Moq.Mock<IAgentTurnCoordinator>();
+        var error = new InvalidOperationException();
+        target.Setup(x => x.Accept(Moq.It.IsAny<AgentActionMessage>())).Returns(() =>
+        {
+            entered.Set();
+            Assert.True(release.Wait(watchdog));
+            if (fail) throw error;
+            return state.RunIfCurrent("game", 1, () => { effects++; return true; });
+        });
+        var proxy = new TurnProxy("game", "AgentA", new BarrierTurnCoordinator(target.Object, barrier));
+        var handler = Task.Run(() => proxy.Play(1));
+        try
+        {
+            Assert.True(entered.Wait(watchdog));
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.False(await barrier.Completion.WaitAsync(watchdog));
+            Assert.Equal(1, Volatile.Read(ref wakes));
+            Assert.False(handler.IsCompleted);
+            Assert.False(proxy.Play(1));
+            state.Advance("game", 2);
+        }
+        finally { release.Set(); }
+        if (fail) Assert.Same(error, await Assert.ThrowsAsync<InvalidOperationException>(() => handler.WaitAsync(watchdog)));
+        else Assert.False(await handler.WaitAsync(watchdog));
+        Assert.Equal(0, effects);
+        Assert.Equal(1, wakes);
+    }
+
     [Fact]
     public async Task SilentExpectedProxyTimesOutOnceAndItsLateReplyCannotPolluteNextTurn()
     {

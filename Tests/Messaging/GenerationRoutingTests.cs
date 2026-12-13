@@ -7,6 +7,44 @@ namespace SpaceBattle.Tests;
 public sealed class GenerationRoutingTests
 {
     [Fact]
+    public async Task CompletionAndAdvanceSerializeWithInFlightWork()
+    {
+        var state = new GameGenerationState();
+        state.Complete("missing");
+        Assert.Throws<ArgumentException>(() => state.Complete(" "));
+        state.Advance("game", 1);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var contenders = new Barrier(3);
+        var timeout = TimeSpan.FromSeconds(5);
+        var work = Task.Run(() => state.RunIfCurrent("game", 1, () =>
+        {
+            entered.Set();
+            Assert.True(release.Wait(timeout));
+            state.Complete("game");
+            Assert.Equal(1, state.TrackedGameCount);
+            Assert.False(state.RunIfCurrent("game", 1, () => throw new Exception()));
+            Assert.Throws<InvalidOperationException>(() => state.Advance("game", 2));
+            return true;
+        }));
+        Assert.True(entered.Wait(timeout));
+        var complete = Task.Run(() => { Assert.True(contenders.SignalAndWait(timeout)); state.Complete("game"); });
+        var advance = Task.Run(() =>
+        {
+            Assert.True(contenders.SignalAndWait(timeout));
+            try { state.Advance("game", 2); }
+            catch (InvalidOperationException e) { Assert.Contains("completed", e.Message); }
+        });
+        try { Assert.True(contenders.SignalAndWait(timeout)); }
+        finally { release.Set(); }
+        await Task.WhenAll(work, complete, advance).WaitAsync(timeout);
+        Assert.True(await work);
+        Assert.False(state.IsCurrent("game", 1));
+        state.Complete("game");
+        Assert.Equal(0, state.TrackedGameCount);
+    }
+
+    [Fact]
     public async Task AdvanceCannotPassInFlightEnqueueAndStaleQueuedWorkDoesNotApply()
     {
         var state = new GameGenerationState();
