@@ -19,12 +19,10 @@ internal static class AutoAdapterScopePublication
             RemoveExisting(pending, scope);
             foreach (var (alias, qualified) in aliases)
             {
-                if (scope.ContainsLocalKey(qualified))
-                {
-                    if (pending.ContainsKey(alias)) pending[alias] = args => scope.Resolve(qualified, args);
-                }
-                else if (pending.ContainsKey(qualified))
-                    pending[qualified] = args => scope.Resolve(alias, args);
+                if (pending.ContainsKey(qualified))
+                    pending[qualified] = args => IoC.Resolve<object>(alias, args);
+                else if (pending.ContainsKey(alias))
+                    pending[alias] = args => scope.Resolve(qualified, args);
             }
             try
             {

@@ -5,13 +5,16 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
     private readonly System.Reflection.Assembly[] _assemblies;
     public RegisterIoCDependencyAutoAdapterCommand() : this( [typeof(ICommand).Assembly]) { }
     private readonly AutoAdapterConflictPolicy _conflictPolicy;
+    private readonly Func<Type, bool> _includeCommand;
 
     public RegisterIoCDependencyAutoAdapterCommand(IEnumerable<System.Reflection.Assembly> assemblies,
-        AutoAdapterConflictPolicy conflictPolicy = AutoAdapterConflictPolicy.FailOnConflict)
+        AutoAdapterConflictPolicy conflictPolicy = AutoAdapterConflictPolicy.FailOnConflict,
+        Func<Type, bool>? includeCommand = null)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
         if (!Enum.IsDefined(conflictPolicy)) throw new ArgumentOutOfRangeException(nameof(conflictPolicy));
         _conflictPolicy = conflictPolicy;
+        _includeCommand = includeCommand ?? (static _ => true);
         _assemblies = assemblies.Distinct().ToArray();
         foreach (var assembly in _assemblies)
             ArgumentNullException.ThrowIfNull(assembly);
@@ -25,6 +28,7 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
         .Where(candidate => candidate.Constructors is [{ } constructor] && constructor.GetParameters().Length == 1)
         .Select(candidate => (candidate.Type, Parameter: candidate.Constructors[0].GetParameters()[0].ParameterType))
         .Where(candidate => AdapterInterfaceContract.IsSupported(candidate.Parameter))
+        .Where(candidate => _includeCommand(candidate.Type))
         .Select(candidate => new CommandRegistrationDescriptor(candidate.Type, candidate.Parameter))
         .ToArray();
 
@@ -54,6 +58,7 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
                 : descriptor.CompileCommandFactoryStrategy();
             Add(descriptor.QualifiedCommandDependencyName, command);
             Add(descriptor.CommandDependencyName, command);
+            aliases.Add(descriptor.CommandDependencyName, descriptor.QualifiedCommandDependencyName);
         }
 
         AutoAdapterScopePublication.Publish(plan, aliases, _conflictPolicy);

@@ -63,7 +63,7 @@ public class RegisterIoCDependencyAutoAdapterCommandTests : IocFixture
         new InSeparateScopeCommand(new ActionCommand(() =>
         {
             Assert.Same(manual, IoC.Resolve<ICommand>(descriptor.CommandDependencyName));
-            Assert.IsType<AdapterTestMoveCommand>(IoC.Resolve<ICommand>(descriptor.QualifiedCommandDependencyName, new GameItem()));
+            Assert.Same(manual, IoC.Resolve<ICommand>(descriptor.QualifiedCommandDependencyName, new GameItem()));
         }), scope).Execute();
         Assert.True(scope.ContainsLocalKey(descriptor.QualifiedAdapterDependencyName));
         Assert.True(scope.ContainsLocalKey(descriptor.AdapterDependencyName));
@@ -87,6 +87,51 @@ public class RegisterIoCDependencyAutoAdapterCommandTests : IocFixture
         IoC.Resolve<ICommand>(descriptor.CommandDependencyName, item).Execute();
         IoC.Resolve<ICommand>(descriptor.QualifiedCommandDependencyName, item).Execute();
         moving.VerifySet(x => x.Position = new Point(7, 10), Moq.Times.Exactly(2));
+    }
+
+    [Fact]
+    public void StrictPolicyRejectsAnExistingManualPairWithoutPublishingAliases()
+    {
+        var descriptor = new CommandRegistrationDescriptor(typeof(AdapterTestMoveCommand), typeof(IMoving));
+        var manual = new EmptyCommand();
+        var moving = new Moq.Mock<IMoving>().Object;
+        IoC.Resolve<ICommand>("IoC.Register", descriptor.CommandDependencyName, _ => manual).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", descriptor.AdapterDependencyName, _ => moving).Execute();
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([]);
+        Assert.Throws<InvalidOperationException>(() => registrar.Register([descriptor]));
+        Assert.Same(manual, IoC.Resolve<ICommand>(descriptor.CommandDependencyName));
+        Assert.Same(moving, IoC.Resolve<IMoving>(descriptor.AdapterDependencyName));
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<ICommand>(descriptor.QualifiedCommandDependencyName));
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<IMoving>(descriptor.QualifiedAdapterDependencyName));
+    }
+
+    [Fact]
+    public void DiscoveryLeavesExplicitlyExcludedCommandsToTheHost()
+    {
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([typeof(AdapterTestMoveCommand).Assembly],
+            includeCommand: type => type != typeof(AdapterTestMoveCommand));
+        var manual = new EmptyCommand();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.AdapterTestMove", _ => manual).Execute();
+        registrar.Execute();
+        Assert.Same(manual, IoC.Resolve<ICommand>("Commands.AdapterTestMove"));
+        Assert.Throws<KeyNotFoundException>(() => IoC.Resolve<ICommand>("Commands.SpaceBattle_Tests_AdapterTestMoveCommand"));
+        Assert.IsType<AdapterTestRotateCommand>(IoC.Resolve<ICommand>("Commands.AdapterTestRotate", new GameItem()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShortManualCommandDrivesBothKeysInEitherRegistrationOrder(bool manualFirst)
+    {
+        var descriptor = new CommandRegistrationDescriptor(typeof(AdapterTestMoveCommand), typeof(IMoving));
+        var registrar = new RegisterIoCDependencyAutoAdapterCommand([], AutoAdapterConflictPolicy.SkipExisting);
+        var manual = new EmptyCommand();
+        void Manual() => IoC.Resolve<ICommand>("IoC.Register", descriptor.CommandDependencyName, _ => manual).Execute();
+        if (manualFirst) Manual();
+        registrar.Register([descriptor]);
+        if (!manualFirst) Manual();
+        Assert.Same(manual, IoC.Resolve<ICommand>(descriptor.CommandDependencyName));
+        Assert.Same(manual, IoC.Resolve<ICommand>(descriptor.QualifiedCommandDependencyName));
     }
 
     [Fact]
