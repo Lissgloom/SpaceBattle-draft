@@ -37,18 +37,20 @@
 - `Tests/Collisions/CollisionsArchitectureTests.cs`
 - `Tests/Collisions/CollisionsTreeTests.cs`
 - `Tests/Collisions/SpatialGridTests.cs`
-- `docs/collisions.md`
 
 ## 3. Поток выполнения, IoC и Scope
 
-. `CreateCollisionInfoCommand` генерирует допустимые относительные состояния на дискретной траектории.
-. `BuildCollisionIndexCommand` строит индекс; `CollisionTree` хранит состояния в `HashSet<CollisionState>`.
-. `CheckCollisionsCommand` для кандидатов ищет индекс по паре форм и относительное состояние. Старый 2D-файловый путь отдельный.
+1. `CreateCollisionInfoCommand` генерирует допустимые относительные состояния на дискретной траектории.
+2. `BuildCollisionIndexCommand` строит индекс; `CollisionTree` хранит состояния в `HashSet<CollisionState>`.
+3. `CheckCollisionsCommand` для кандидатов ищет индекс по паре форм и относительное состояние. Старый 2D-файловый путь отдельный.
 
 Хост вызывает `CollisionsBroadphaseRegistration.Create().Execute()` в Scope игры. `Collisions.SpatialGrid.Create` создаёт независимый индекс по размерности и шагу; хост сообщает изменения позиций через `ISpatialGridWriter`. `Collisions.Broadphase.Check` принимает прежний контекст и `ICollisionCandidateProvider`, заменяет выбор `Others` на соседей и возвращает обычный `CheckCollisionsCommand`. Legacy-контекст по-прежнему можно передать напрямую.
 
+Legacy-контекст использует файловое чтение и запись `CollisionInfo` для обратной совместимости с 2D-путём.
+
 ## 4. Тесты и проверенные сценарии
 
+Исторический Release-снимок `e0e99ddafd236611e7f577b01f9e7d8ed3f4e552` (см. прежний аудит README): **152 тестов**, без падений и пропусков; `-warnaserror` 0/0; `SpaceBattle.Lib` Line 617/617, Branch 316/316. Этот docs-only коммит не включает новый прогон.
 
 Проверены строгая арность и отказ пакетной регистрации в замороженном Scope, дедупликация и отказ для некорректных кандидатов до публикации результата, удаление последней корзины при переносах и удалении объекта. Legacy-запись материализует вход до открытия файла; сбой перечисления сохраняет исходный файл, но сбой самой записи не транзакционен. Сеткой владеет игровой поток; хост синхронизирует обращения между потоками.
 
@@ -66,4 +68,4 @@
 
 [F-P2-04] Publish one immutable collision snapshot.
 
-Release (-warnaserror): 0 errors, 0 warnings. 150 tests, 0 failures, 0 skipped. SpaceBattle.Lib: Line 580/580, Branch 288/288 (100% Line / 100% Branch). Roslyn: 70 files, 0 comments, tokens and directives preserved.
+`SpatialGrid` — вспомогательный индекс вне журнала `TransactionalGameItem`. Хост публикует результат в своей транзакции, если этого требуют правила игры.
