@@ -41,7 +41,7 @@ public class CollisionDimensionTests
         Assert.Empty(Generate([new Point(0, 0, 1)], [new Point(0, 0, 0)], state));
     }
 
-    [Fact] public void NDimensionalSamplingMatchesBruteForce()
+    [Fact] public void ExactContactsMatchSmallRationalTimeGrid()
     {
         var random = new Random(12345);
         for (int test = 0; test < 1000; test++)
@@ -51,21 +51,21 @@ public class CollisionDimensionTests
             var b = Enumerable.Range(0, n).Select(_ => random.Next(-3, 4)).ToArray();
             var position = Enumerable.Range(0, n).Select(_ => (long)random.Next(-2, 3)).ToArray();
             var velocity = Enumerable.Range(0, n).Select(_ => (long)random.Next(-3, 4)).ToArray();
-            long steps = velocity.Max(x => Math.Abs(x));
-            bool expected = Enumerable.Range(0, (int)steps + 1).Any(t => Enumerable.Range(0, n).All(i =>
-                b[i] + position[i] + (steps == 0 ? 0 : Math.Round((decimal)velocity[i] * t / steps)) == a[i]));
+            bool expected = Enumerable.Range(0, 7).Any(t => Enumerable.Range(0, n).All(i =>
+                6 * (a[i] - b[i] - position[i]) == velocity[i] * t));
             Assert.Equal(expected, Generate([new Point(a)], [new Point(b)], new CollisionState(position, velocity)).Count == 1);
         }
         Assert.Single(Generate([new Point(0)], [new Point(0)], new CollisionState([0], [0])));
         Assert.Empty(Generate([new Point(0)], [new Point(1)], new CollisionState([0], [0])));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Generate([new Point(0)], [new Point(0)], new CollisionState([0], [(long)int.MaxValue + 1])));
+        Assert.Single(Generate([new Point(0)], [new Point(0)], new CollisionState([long.MaxValue], [long.MinValue])));
     }
 
-    [Fact] public void MidpointRoundedToEvenRejectsCandidateAtIntervalBoundary()
+    [Fact] public void ContactRequiresTheSameTimeOnEveryAxis()
     {
         var state = new CollisionState([0, 0], [4, 1]);
         Assert.Empty(Generate([new Point(2, 1)], [new Point(0, 0)], state));
-        Assert.Single(Generate([new Point(2, 0)], [new Point(0, 0)], state));
+        Assert.Empty(Generate([new Point(2, 0)], [new Point(0, 0)], state));
+        Assert.Single(Generate([new Point(2, 1)], [new Point(0, 0)], new CollisionState([0, 0], [4, 2])));
     }
 
     [Fact] public void ThreeDimensionalCheckUsesLongDifference()

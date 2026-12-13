@@ -6,6 +6,43 @@ namespace SpaceBattle.Tests;
 
 public sealed class CollisionIndexPipelineTests
 {
+    [Fact]
+    public void MovingObstacleCrossesTargetBetweenTicksAfterFileRoundTrip()
+    {
+        var target = new Body("target", new Point(0, 0), new Vector(3, 0));
+        var obstacle = new Body("obstacle", new Point(2, 0), new Vector(-3, 0));
+        Assert.NotEqual(target.Position, obstacle.Position);
+        Assert.NotEqual(target.Position + target.Velocity, obstacle.Position + obstacle.Velocity);
+        var plan = new Plan(new Point(0, 0), new Point(0, 0), new CollisionState([2, 0], [-6, 0]));
+        new CreateCollisionInfoCommand(plan).Execute();
+        Assert.Single(plan.RelativeStates);
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".txt");
+        try
+        {
+            var file = new CollisionFile(path, plan.RelativeStates.Select(s =>
+                (checked((int)s.Position(0)), checked((int)s.Position(1)), checked((int)s.Velocity(0)), checked((int)s.Velocity(1)))).ToArray());
+            new WriteCollisionInfoFileCommand(file).Execute();
+            new ReadCollisionInfoFileCommand(file).Execute();
+            new CreateCollisionTreeCommand(file).Execute();
+            var grid = new SpatialGridIndex(2, 1, 2);
+            grid.Upsert(target);
+            grid.Upsert(obstacle);
+            for (var i = 0; i < 200; i++)
+                grid.Upsert(new Body("obstacle", new Point(100 + i, 100), new Vector(0, 0)));
+            var context = new Mock<ICollisionCheckable>(MockBehavior.Strict);
+            context.SetupGet(x => x.Target).Returns(target);
+            context.SetupGet(x => x.Storage).Returns(new Dictionary<(string, string), CollisionTree> { [("target", "obstacle")] = file.Tree });
+            context.Setup(x => x.PublishResult(It.IsAny<CollisionCheckResult>())).Callback<CollisionCheckResult>(result =>
+            {
+                Assert.True(result.HasCollision);
+                Assert.Same(obstacle, Assert.Single(result.CollidedObjects));
+            });
+            new CheckCollisionsCommand(new SpatialCollisionCheckContext(context.Object, grid)).Execute();
+            context.Verify(x => x.PublishResult(It.IsAny<CollisionCheckResult>()), Times.Once);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(3)]
     [InlineData(4)]
@@ -43,6 +80,16 @@ public sealed class CollisionIndexPipelineTests
     }
 
     private sealed record Body(string Form, Point Position, Vector Velocity) : ICollisionObject;
+
+    private sealed class CollisionFile(string path, IEnumerable<(int, int, int, int)> states)
+        : ICollisionFileReadable, ICollisionFileWritable, ICollisionTreeCreatable
+    {
+        public string FilePath => path;
+        public IEnumerable<(int, int, int, int)> RelativeStates => states;
+        public IEnumerable<(int, int, int, int)> Quads { get; set; } = [];
+        IEnumerable<(int, int, int, int)> ICollisionTreeCreatable.RelativeStates => Quads;
+        public CollisionTree Tree { get; set; } = null!;
+    }
 
     private sealed class Plan(Point first, Point second, CollisionState candidate) : ICollisionInfoCreatable, ICollisionIndexBuildable
     {
