@@ -2,7 +2,7 @@ namespace SpaceBattle.Lib;
 
 public interface IAmmunition
 {
-    void WithRound(Action fire);
+    void WithRound(Action publishAtomically);
 }
 
 public sealed class LimitedAmmunition : IAmmunition
@@ -21,16 +21,16 @@ public sealed class LimitedAmmunition : IAmmunition
         get { lock (_gate) return _remaining; }
     }
 
-    public void WithRound(Action fire)
+    public void WithRound(Action publishAtomically)
     {
-        ArgumentNullException.ThrowIfNull(fire);
+        ArgumentNullException.ThrowIfNull(publishAtomically);
         lock (_gate)
         {
             if (_remaining == 0) throw new InvalidOperationException("No ammunition available.");
             _remaining--;
         }
 
-        try { fire(); }
+        try { publishAtomically(); }
         catch
         {
             lock (_gate) _remaining++;
