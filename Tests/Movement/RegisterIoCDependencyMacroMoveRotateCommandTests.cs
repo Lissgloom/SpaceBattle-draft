@@ -42,27 +42,12 @@ public class RegisterIoCDependencyMacroMoveRotateCommandTests : IocFixture
     }
 
     [Fact]
-    public void MacroRotate_ResolvesAndExecutesConfiguredCommands()
+    public void LeavesApplicationRotationRegistrationIntact()
     {
-        var item = new Mock<IGameItem>().Object;
-        var rotateCmdMock = new Mock<SpaceBattle.Lib.ICommand>();
-
-        IoC.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
-            "Specs.Rotate",
-            (object[] _) => new[] { "Commands.Rotate" }).Execute();
-        IoC.Resolve<SpaceBattle.Lib.ICommand>(
-            "IoC.Register",
-            "Commands.Rotate",
-            (object[] _) => rotateCmdMock.Object).Execute();
-
+        var existing = new EmptyCommand();
+        IoC.Resolve<ICommand>("IoC.Register", "Macro.Rotate", _ => existing).Execute();
         new RegisterIoCDependencyMacroMoveRotateCommand().Execute();
-
-        var macro = IoC.Resolve<SpaceBattle.Lib.ICommand>("Macro.Rotate", item);
-        macro.Execute();
-
-        Assert.IsType<MacroCommand>(macro);
-        rotateCmdMock.Verify(m => m.Execute(), Times.Once());
+        Assert.Same(existing, IoC.Resolve<ICommand>("Macro.Rotate", new GameItem()));
     }
 
     [Fact]
@@ -82,6 +67,7 @@ public class RegisterIoCDependencyMacroMoveRotateCommandTests : IocFixture
         new RegisterIoCDependencyMacroMoveRotateCommand().Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Specs.Move", _ => new[] { mutual ? "Macro.Rotate" : "Macro.Move" }).Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Specs.Rotate", _ => new[] { "Macro.Move" }).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Macro.Rotate", new CreateMacroCommandStrategy("Specs.Rotate").Resolve).Execute();
         var target = new object();
         Assert.Contains(path, Assert.Throws<InvalidOperationException>(() => IoC.Resolve<ICommand>("Macro.Move", target)).Message);
 
