@@ -42,7 +42,7 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
                 var moving = target is IGameItem item && HasScalarSpeed(item)
                     ? new ScalarFuelMotion(item, () => IoC.Resolve<Vector>("Fuel.Velocity.FromScalar", item))
                     : IoC.Resolve<IMoving>("Adapters.IMoving", target);
-                var command = moving is ScalarFuelMotion ? new MoveFromScalarCommand(moving) : IoC.Resolve<ICommand>("Commands.Move", target);
+                var command = IoC.Resolve<ICommand>("Commands.Move", moving is ScalarFuelMotion ? moving : target);
                 return new MoveWithFuelOperation(transaction =>
                 {
                     var original = moving.Position;

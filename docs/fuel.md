@@ -21,7 +21,7 @@
 
 - Пакет: `Commands.CheckFuel`, `Commands.BurnFuel`, `Commands.Refuel`, `Commands.TransferFuel`, `Commands.TransactionalMacro`, `Specs.MoveWithFuel`, `Macro.MoveWithFuel`, `Fuel.Transaction.Check`, `Fuel.Transaction.Burn`, `Fuel.Transaction.Move`, `Fuel.Velocity.FromScalar` и `Strategies.Velocity`.
 - Отдельный регистратор публикует `Strategies.Velocity`.
-- Хост предоставляет `Adapters.IFuelCheckable`, `Adapters.IFuelBurnable`, `Adapters.IRefuelable` и `Adapters.IFuelTransferable`. Для движения без свойства `Speed` нужны `Adapters.IMoving` и `Commands.Move`.
+- Хост предоставляет `Adapters.IFuelCheckable`, `Adapters.IFuelBurnable`, `Adapters.IRefuelable` и `Adapters.IFuelTransferable`. В обоих режимах обновлением позиции владеет `Commands.Move` модуля `move`. Для объекта со `Speed` топливная фабрика передаёт готовую роль `ScalarFuelMotion`: она читает угол и скорость, предоставляет вектор и доступ к позиции. Для обычной цели используется `Adapters.IMoving`.
 
 ## 4. Гарантии и границы
 
@@ -32,6 +32,9 @@
 ## 5. Проверка
 
 - Сборка: `Release -warnaserror`, 0 ошибок, 0 предупреждений.
-- Тесты: 148 успешных, без пропусков. Покрытие `SpaceBattle.Lib`: строки 519 из 519, ветви 278 из 278.
 - Сценарии: недостаток топлива, расчёт скорости, отказ движения или публикации, проверка вместимости, конкурирующая запись при переносе.
 - Исходный код: 0 комментариев в `.cs`; ветка только добавляет файлы относительно `dev`.
+
+## 6. Пример задания и проверки
+
+Запустить ход с запасом 8 и расходом 3 из (4, 5). Вектор (0, 10) и скорость 10 при угле 2/8 дают позицию (4, 15) и остаток 5 за одну публикацию. При начальной Y = Int32.MaxValue обе модели отклоняют ход до публикации и сохраняют топливо. [Сравнение моделей](../Tests/Fuel/FuelMovementContractTests.cs).

@@ -82,6 +82,7 @@ public sealed class FuelStagingTests : IocFixture
             ["Fuel"] = 8, ["FuelConsumption"] = 3
         });
         new RegisterIoCDependencyFuelCommand().Execute();
+        FuelMovementContractTests.RegisterMove();
         IoC.Resolve<ICommand>("IoC.Register", "Adapters.IFuelCheckable", args => new ScalarFuelRole((IGameItem)args[0])).Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Adapters.IFuelBurnable", args => new ScalarFuelRole((IGameItem)args[0])).Execute();
         IGameItem target = shared ? new TransactionalGameItem(item) : item;
@@ -100,6 +101,7 @@ public sealed class FuelStagingTests : IocFixture
             ["Fuel"] = 8, ["FuelConsumption"] = 3
         });
         new RegisterIoCDependencyFuelCommand().Execute();
+        FuelMovementContractTests.RegisterMove();
         IoC.Resolve<ICommand>("IoC.Register", "Adapters.IFuelCheckable", args => new ScalarFuelRole((IGameItem)args[0])).Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Adapters.IFuelBurnable", args => new ScalarFuelRole((IGameItem)args[0])).Execute();
         Assert.Throws<ArgumentException>(() => IoC.Resolve<Vector>("Fuel.Velocity.FromScalar", new object()));
@@ -109,7 +111,7 @@ public sealed class FuelStagingTests : IocFixture
         Assert.Throws<KeyNotFoundException>(() => item.GetProperty("Velocity"));
     }
 
-    private sealed class ScalarFuelRole(IGameItem item) : IFuelCheckable, IFuelBurnable
+    internal sealed class ScalarFuelRole(IGameItem item) : IFuelCheckable, IFuelBurnable
     {
         public int Consumption => (int)item.GetProperty("FuelConsumption");
         public int Fuel { get => (int)item.GetProperty("Fuel"); set => item.SetProperty("Fuel", value); }
