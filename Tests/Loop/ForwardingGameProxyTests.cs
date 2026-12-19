@@ -211,6 +211,46 @@ public sealed class ForwardingGameProxyTests
     }
 
     [Fact]
+    public async Task HostRequeuesOnlyUndeliveredTailAfterFullDestinationCloses()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var scheduler = new GameScheduler(1, 1, TimeSpan.Zero, TimeProvider.System, Fail);
+        var sourceScope = new Scope();
+        var destinationScope = new Scope();
+        var source = scheduler.AddGame(sourceScope, 2);
+        var destination = scheduler.AddGame(destinationScope, 1);
+        var proxy = new ForwardingGameProxy(destination, 3);
+        var attempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executed = new List<(int, Scope)>();
+        void Record(int id) => executed.Add((id, IoC.Resolve<Scope>("Scopes.Current")));
+        var second = new ActionCommand(() => Record(2));
+        var third = new ActionCommand(() => Record(3));
+        try
+        {
+            destination.Pause();
+            proxy.Receive(new ActionCommand(() => { Record(1); drained.SetResult(); }));
+            proxy.Receive(second);
+            proxy.Receive(third);
+            source.Receive(new ActionCommand(() => { proxy.Execute(); attempted.SetResult(); }));
+            await attempted.Task.WaitAsync(timeout);
+            Assert.False(proxy.Closed.IsCompleted);
+
+            destination.SoftStop();
+            var tail = await proxy.Closed.WaitAsync(timeout);
+            Assert.Equal(new ICommand[] { second, third }, tail);
+            await drained.Task.WaitAsync(timeout);
+            foreach (var command in tail) source.Receive(command);
+        }
+        finally
+        {
+            scheduler.SoftStop();
+            await scheduler.Completion.WaitAsync(timeout);
+        }
+        Assert.Equal([(1, destinationScope), (2, sourceScope), (3, sourceScope)], executed);
+    }
+
+    [Fact]
     public void ProxyAndRouteRejectInvalidArguments()
     {
         var scheduler = new GameScheduler(1, 1, TimeSpan.Zero, TimeProvider.System, Fail);
