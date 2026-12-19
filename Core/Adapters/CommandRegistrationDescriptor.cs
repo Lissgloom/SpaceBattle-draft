@@ -30,16 +30,16 @@ public sealed class CommandRegistrationDescriptor
         return System.Linq.Expressions.Expression.Lambda<Func<object[], object>>(
             System.Linq.Expressions.Expression.Block(validate, System.Linq.Expressions.Expression.Convert(command, typeof(object))), args).Compile();
     }
-    public static IGameItem RequireItem(object[] args)
+    public static IReadOnlyGameItem RequireItem(object[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (args.Length != 1) throw new ArgumentException("Expected exactly one IGameItem.", nameof(args));
+        if (args.Length != 1) throw new ArgumentException("Expected exactly one IReadOnlyGameItem.", nameof(args));
         ArgumentNullException.ThrowIfNull(args[0]);
         return args[0] switch
         {
-            IGameItem item => item,
+            IReadOnlyGameItem item => item,
             IDictionary<string, object> properties => new DictionaryItem(properties),
-            _ => throw new ArgumentException("Expected IGameItem or IDictionary<string, object>.", nameof(args))
+            _ => throw new ArgumentException("Expected IReadOnlyGameItem or IDictionary<string, object>.", nameof(args))
         };
     }
 

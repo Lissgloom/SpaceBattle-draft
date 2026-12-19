@@ -2,10 +2,10 @@ namespace SpaceBattle.Lib;
 
 public class IoCAdapterProxy<T> : System.Reflection.DispatchProxy where T : class
 {
-    private IGameItem? _item;
-    private IReadOnlyDictionary<System.Reflection.MethodInfo, Func<IGameItem, object?>> _getters =
-        System.Collections.Immutable.ImmutableDictionary<System.Reflection.MethodInfo, Func<IGameItem, object?>>.Empty;
-    internal void Initialize(IGameItem item, IReadOnlyDictionary<System.Reflection.MethodInfo, Func<IGameItem, object?>> getters)
+    private IReadOnlyGameItem? _item;
+    private IReadOnlyDictionary<System.Reflection.MethodInfo, Func<IReadOnlyGameItem, object?>> _getters =
+        System.Collections.Immutable.ImmutableDictionary<System.Reflection.MethodInfo, Func<IReadOnlyGameItem, object?>>.Empty;
+    internal void Initialize(IReadOnlyGameItem item, IReadOnlyDictionary<System.Reflection.MethodInfo, Func<IReadOnlyGameItem, object?>> getters)
     {
         ArgumentNullException.ThrowIfNull(item);
         _item = item;
@@ -26,5 +26,5 @@ public class IoCAdapterProxy<T> : System.Reflection.DispatchProxy where T : clas
         throw new NotSupportedException("Only property accessors are supported.");
     }
 
-    private IGameItem Item() => _item ?? throw new InvalidOperationException("The adapter is not initialized.");
+    private IReadOnlyGameItem Item() => _item ?? throw new InvalidOperationException("The adapter is not initialized.");
 }
