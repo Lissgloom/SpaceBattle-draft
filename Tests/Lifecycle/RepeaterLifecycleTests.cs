@@ -100,7 +100,58 @@ public sealed class RepeaterLifecycleTests
         Assert.Empty(queue.Pending);
         wrapper.Execute();
         wrapper.Execute();
-        Assert.Equal(2, attempts);
+        Assert.Equal(1, attempts);
+        Assert.Empty(queue.Pending);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FailedStepAllowsRestartAndCannotClearReplacement(bool restartDuringStep)
+    {
+        var queue = new TestReceiver();
+        var first = new CommandInjectableCommand();
+        var next = new CommandInjectableCommand();
+        var state = new State(first, queue, new EmptyCommand());
+        var start = new StartCommand(state);
+        var failure = new InvalidOperationException("step failed");
+        void Restart()
+        {
+            Assert.Null(state.ActiveCommand);
+            state.Proxy = next;
+            state.RepeatableCommand = new RepeaterCommand(new EmptyCommand(), queue, next, 1);
+            start.Execute();
+        }
+        state.RepeatableCommand = new RepeaterCommand(new ActionCommand(() =>
+        {
+            if (restartDuringStep)
+            {
+                new StopCommand(state).Execute();
+                Restart();
+            }
+            throw failure;
+        }), queue, first, 3);
+
+        start.Execute();
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(queue.Pending.Dequeue().Execute));
+        if (!restartDuringStep) Restart();
+        first.Execute();
+        Assert.Same(next, state.ActiveCommand);
+        Assert.Same(next, Assert.Single(queue.Pending));
+        queue.Pending.Dequeue().Execute();
+        Assert.Null(state.ActiveCommand);
+        Assert.Empty(queue.Pending);
+    }
+
+    [Fact]
+    public void EmptyBudgetCompletesWithoutRunningStep()
+    {
+        var queue = new TestReceiver();
+        var entry = new CommandInjectableCommand();
+        var state = new State(entry, queue, new RepeaterCommand(new Mock<ICommand>(MockBehavior.Strict).Object, queue, entry, 0));
+        new StartCommand(state).Execute();
+        queue.Pending.Dequeue().Execute();
+        Assert.Null(state.ActiveCommand);
         Assert.Empty(queue.Pending);
     }
 
@@ -254,7 +305,7 @@ public sealed class RepeaterLifecycleTests
     {
         private ICommandInjectable? _active;
         public bool FailPublication { get; init; }
-        public ICommand RepeatableCommand => work;
+        public ICommand RepeatableCommand { get; set; } = work;
         public CommandInjectableCommand Proxy { get; set; } = wrapper;
         public ICommandInjectable Injectable => Proxy;
         public ICommand QueuedCommand => Proxy;

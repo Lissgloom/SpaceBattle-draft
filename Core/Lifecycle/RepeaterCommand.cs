@@ -1,6 +1,11 @@
 namespace SpaceBattle.Lib;
 
-public sealed class RepeaterCommand : ICommand
+public interface IQueuedLifecycle
+{
+    void Bind(ICommand entry, Action complete);
+}
+
+public sealed class RepeaterCommand : ICommand, IQueuedLifecycle
 {
     private readonly ICommand _step;
     private readonly ICommandReceiver _receiver;
@@ -9,7 +14,14 @@ public sealed class RepeaterCommand : ICommand
     private int _remaining;
     private bool _inFlight;
 
-    internal bool UsesEntry(ICommand entry) => ReferenceEquals(_entry, entry);
+    private Action _complete = () => { };
+
+    void IQueuedLifecycle.Bind(ICommand entry, Action complete)
+    {
+        if (!ReferenceEquals(_entry, entry))
+            throw new ArgumentException("The repeater must schedule the same proxy.");
+        _complete = complete;
+    }
 
     public RepeaterCommand(ICommand step, ICommandReceiver receiver, CommandInjectableCommand entry, int repetitions)
     {
@@ -25,25 +37,34 @@ public sealed class RepeaterCommand : ICommand
 
     public void Execute()
     {
+        bool run;
         lock (_gate)
         {
             if (_inFlight) throw new InvalidOperationException("A repeat attempt is already running.");
-            if (_remaining <= 0 || !_entry.Targets(this)) return;
-            _remaining--;
+            if (!_entry.Targets(this)) return;
+            run = _remaining > 0;
+            if (run) _remaining--;
             _inFlight = true;
         }
 
-        bool hasRemaining;
-        try { _step.Execute(); }
+        var scheduled = false;
+        try
+        {
+            if (run) _step.Execute();
+            if (_remaining > 0 && _entry.Targets(this))
+            {
+                _receiver.Receive(_entry);
+                scheduled = true;
+            }
+        }
         finally
         {
             lock (_gate)
             {
-                hasRemaining = _remaining > 0;
+                if (!scheduled) _entry.Deactivate();
                 _inFlight = false;
             }
+            if (!scheduled) _complete();
         }
-
-        if (hasRemaining && _entry.Targets(this)) _receiver.Receive(_entry);
     }
 }

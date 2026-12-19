@@ -25,8 +25,13 @@ public class StartCommand : ICommand
         ArgumentNullException.ThrowIfNull(receiver);
         if (!ReferenceEquals(injectable, queued))
             throw new ArgumentException("The queued command must be the injectable wrapper.");
-        if (repeatable is RepeaterCommand repeater && !repeater.UsesEntry(queued))
-            throw new ArgumentException("The repeater must schedule the same proxy.");
+
+        void ClearCurrent()
+        {
+            if (ReferenceEquals(_startable.ActiveCommand, injectable)) _startable.ActiveCommand = null;
+        }
+
+        if (repeatable is IQueuedLifecycle lifecycle) lifecycle.Bind(queued, ClearCurrent);
 
         injectable.Inject(repeatable);
         try
@@ -37,7 +42,7 @@ public class StartCommand : ICommand
         catch
         {
             injectable.Deactivate();
-            if (_startable.ActiveCommand is not null) _startable.ActiveCommand = null;
+            ClearCurrent();
             throw;
         }
     }
