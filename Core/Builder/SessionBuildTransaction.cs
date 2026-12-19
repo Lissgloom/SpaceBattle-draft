@@ -1,0 +1,19 @@
+namespace SpaceBattle.Lib;
+
+internal sealed class SessionBuildTransaction(ITransactionContext transaction) : ITransactionContext
+{
+    private ISessionEntityStore? _store;
+    private readonly List<KeyValuePair<string, IGameItem>> _entities = [];
+
+    public void OnRollback(Action compensation) => transaction.OnRollback(compensation);
+
+    public void Stage(ISessionEntityStore store, IReadOnlyCollection<KeyValuePair<string, IGameItem>> entities)
+    {
+        if (_store is not null && !ReferenceEquals(_store, store))
+            throw new InvalidOperationException("One build cannot atomically publish to multiple entity stores.");
+        _store = store;
+        _entities.AddRange(entities);
+    }
+
+    public void Publish() => _store?.SaveBatch(_entities.AsReadOnly());
+}
