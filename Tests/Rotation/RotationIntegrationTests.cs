@@ -27,26 +27,26 @@ public class RotationIntegrationTests : IocFixture
     {
         IGameItem item = new GameItem(new Dictionary<string, object>
         {
-            ["Direction"] = new Angle(7), ["AngularVelocity"] = new Angle(2)
+            ["Angle"] = new Angle(7), ["AngularVelocity"] = new Angle(2)
         });
-        Register("Properties.Direction", a => ((IGameItem)a[0]).GetProperty("Direction"));
+        Register("Properties.Angle", a => ((IGameItem)a[0]).GetProperty("Angle"));
         Register("Properties.AngularVelocity", a => ((IGameItem)a[0]).GetProperty("AngularVelocity"));
-        Register("Properties.Direction.Set", a => new ActionCommand(() => ((IGameItem)a[0]).SetProperty("Direction", a[1])));
+        Register("Properties.Angle.Set", a => new ActionCommand(() => ((IGameItem)a[0]).SetProperty("Angle", a[1])));
         Register("Adapters.IRotating", a => new PropertyRole((IGameItem)a[0]));
         Register("Specs.Rotate", _ => new[] { "Commands.Rotate" });
         new RegisterIoCDependencyMacroCommand().Execute();
         new RegisterIoCDependencyRotateCommand().Execute();
         new RegisterIoCDependencyMacroRotateCommand().Execute();
         IoC.Resolve<ICommand>(command, item).Execute();
-        Assert.Equal(new Angle(1), item.GetProperty("Direction"));
+        Assert.Equal(new Angle(1), item.GetProperty("Angle"));
     }
 
     private sealed class PropertyRole(IGameItem item) : IRotating
     {
         public Angle Angle
         {
-            get => IoC.Resolve<Angle>("Properties.Direction", item);
-            set => IoC.Resolve<ICommand>("Properties.Direction.Set", item, value).Execute();
+            get => IoC.Resolve<Angle>("Properties.Angle", item);
+            set => IoC.Resolve<ICommand>("Properties.Angle.Set", item, value).Execute();
         }
         public Angle AngularVelocity => IoC.Resolve<Angle>("Properties.AngularVelocity", item);
     }
