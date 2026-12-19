@@ -125,6 +125,25 @@ public class CreateMacroCommandStrategyTests : IocFixture
         Assert.Same(original, Assert.Throws<NotSupportedException>(() => IoC.Resolve<ICommand>("Macro.0", new object())));
     }
 
+    [Fact]
+    public void CapturedSnapshotCanBuildAgainAfterFactoryFailure()
+    {
+        Scope? captured = null;
+        var attempts = 0;
+        var strategy = new CreateMacroCommandStrategy("Specs.Retry");
+        Register("Specs.Retry", _ =>
+        {
+            captured = IoC.Resolve<Scope>("Scopes.Current");
+            if (++attempts == 1) throw new InvalidOperationException();
+            return Array.Empty<string>();
+        });
+        Assert.Throws<InvalidOperationException>(() => strategy.Resolve(new object()));
+        var previous = IoC.Resolve<Scope>("Scopes.Current");
+        new InSeparateScopeCommand(new ActionCommand(() => strategy.Resolve(new object())), captured!).Execute();
+        Assert.Equal(2, attempts);
+        Assert.Same(previous, IoC.Resolve<Scope>("Scopes.Current"));
+    }
+
     private static void Register(string key, Func<object[], object> strategy) =>
         IoC.Resolve<ICommand>("IoC.Register", key, strategy).Execute();
 }
