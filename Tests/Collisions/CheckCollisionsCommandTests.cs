@@ -18,7 +18,7 @@ public class CheckCollisionsCommandTests
     private static Mock<ICollisionCheckable> CreateContext(
         ICollisionObject target,
         IEnumerable<ICollisionObject> others,
-        IDictionary<(string, string), CollisionTree> storage)
+        IReadOnlyDictionary<(string, string), CollisionTree> storage)
     {
         var context = new Mock<ICollisionCheckable>();
         context.SetupGet(c => c.Target).Returns(target);

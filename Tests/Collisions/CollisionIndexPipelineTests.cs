@@ -6,6 +6,53 @@ namespace SpaceBattle.Tests;
 
 public sealed class CollisionIndexPipelineTests
 {
+    private sealed class ContactTable(CollisionTree tree) : IReadOnlyDictionary<(string, string), CollisionTree>
+    {
+        private readonly Dictionary<(string, string), CollisionTree> _entries = new() { [("a", "b")] = tree };
+        public int Count => _entries.Count;
+        public IEnumerable<(string, string)> Keys => _entries.Keys;
+        public IEnumerable<CollisionTree> Values => _entries.Values;
+        public CollisionTree this[(string, string) key] => _entries[key];
+        public bool ContainsKey((string, string) key) => _entries.ContainsKey(key);
+        public bool TryGetValue((string, string) key, out CollisionTree value) => _entries.TryGetValue(key, out value!);
+        public IEnumerator<KeyValuePair<(string, string), CollisionTree>> GetEnumerator() => _entries.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(9)]
+    [InlineData(-1)]
+    public void GridMatchesFullScanForMovingBodies(int start)
+    {
+        var target = new Body("a", new Point(start, 0), new Vector(2, 0));
+        var hit = new Body("b", new Point(start + 2, 0), new Vector(-2, 0));
+        var miss = new Body("b", new Point(start + 2, 1), new Vector(-2, 0));
+        var distant = new Body("b", new Point(start + 40, 0), new Vector(-2, 0));
+        ICollisionObject[] bodies = [target, hit, miss, distant];
+        var grid = new SpatialGridIndex(2, 10, 4);
+        foreach (var body in bodies) grid.Upsert(body);
+        var plan = new Plan(new Point(0, 0), new Point(0, 0), new CollisionState([2, 0], [-4, 0]));
+        new CreateCollisionInfoCommand(plan).Execute();
+        new BuildCollisionIndexCommand(plan).Execute();
+        var table = new ContactTable(plan.Index);
+        Assert.IsNotAssignableFrom<IDictionary<(string, string), CollisionTree>>(table);
+        var context = new Mock<ICollisionCheckable>(MockBehavior.Strict);
+        context.SetupGet(x => x.Target).Returns(target);
+        context.SetupGet(x => x.Others).Returns(bodies);
+        context.SetupGet(x => x.Storage).Returns(table);
+        var results = new List<CollisionCheckResult>();
+        context.Setup(x => x.PublishResult(It.IsAny<CollisionCheckResult>())).Callback<CollisionCheckResult>(results.Add);
+
+        new CheckCollisionsCommand(context.Object).Execute();
+        new CheckCollisionsCommand(new SpatialCollisionCheckContext(context.Object, grid)).Execute();
+
+        Assert.Equal(2, results.Count);
+        Assert.Same(hit, Assert.Single(results[0].CollidedObjects));
+        Assert.Equal(results[0].HasCollision, results[1].HasCollision);
+        Assert.Equal(results[0].CollidedObjects.ToArray(), results[1].CollidedObjects.ToArray());
+    }
+
     [Fact]
     public void MovingObstacleCrossesTargetBetweenTicksAfterFileRoundTrip()
     {
