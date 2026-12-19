@@ -289,7 +289,7 @@ public sealed class StorageGameSession
         IReadOnlyDictionary<Guid, StorageCommandLink> savedLinks)
     {
         if (value is StorageCommandLink link) ValidateLink(link, savedLinks);
-        return ValueCodec(codec).Encode(value, items);
+        return ValueCodec(codec).Encode(InMemoryGameRepository.ValueForEncoding(value), items);
     }
 
     private static void ValidateLink(StorageCommandLink link, IReadOnlyDictionary<Guid, StorageCommandLink> savedLinks)

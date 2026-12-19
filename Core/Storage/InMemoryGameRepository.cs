@@ -60,7 +60,19 @@ public class InMemoryGameRepository : IGameRepository
         }
     }
 
-    IReadOnlyGameItem IGameEntityReader.Retrieve(string entityId) => Retrieve(entityId);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IGameItem, ReadOnlyGameItemView> _views = new();
+
+    IReadOnlyGameItem IGameEntityReader.Retrieve(string entityId) =>
+        _views.GetValue(Retrieve(entityId), static item => new ReadOnlyGameItemView(item));
+
+    internal static object ValueForEncoding(object value) =>
+        value is ReadOnlyGameItemView view ? view.Source : value;
+
+    private sealed class ReadOnlyGameItemView(IReadOnlyGameItem source) : IReadOnlyGameItem
+    {
+        public IReadOnlyGameItem Source { get; } = source;
+        public object GetProperty(string name) => Source.GetProperty(name);
+    }
 
     public IGameItem Retrieve(string entityId)
     {

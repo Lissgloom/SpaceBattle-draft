@@ -7,6 +7,23 @@ namespace SpaceBattle.Tests;
 public class InMemoryGameRepositoryTests
 {
     [Fact]
+    public void ReaderExposesLivePropertiesWithoutWriteAccess()
+    {
+        var repository = new InMemoryGameRepository();
+        repository.Save("id", new GameItem());
+        var owner = repository.Retrieve("id");
+        owner.SetProperty("count", 1);
+        IGameEntityReader reader = repository;
+        var view = reader.Retrieve("id");
+        Assert.False(view is IGameItem);
+        Assert.False(view is IAtomicGameItem);
+        Assert.Equal(1, view.GetProperty("count"));
+        owner.SetProperty("count", 2);
+        Assert.Equal(2, view.GetProperty("count"));
+        Assert.Same(view, reader.Retrieve("id"));
+    }
+
+    [Fact]
     public void IndexTransactionRestoresMembershipAndOriginalReferences()
     {
         var repository = new InMemoryGameRepository();

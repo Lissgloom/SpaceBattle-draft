@@ -272,7 +272,7 @@ public sealed partial class StorageSessionTransferTests : IocFixture
             return new ActionCommand(() =>
             {
                 var target = IoC.Resolve<IGameItem>("Test.Write.target");
-                Assert.Same(linked, target);
+                Assert.Same(linked, entities.Retrieve("target"));
                 onExecute?.Invoke(data.Amount);
                 target.SetProperty("count", (int)target.GetProperty("count") + data.Amount * IoC.Resolve<int>("Storage.Test.Scale"));
             });
