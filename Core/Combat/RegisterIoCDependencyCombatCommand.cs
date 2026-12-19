@@ -22,8 +22,7 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
                 return new CombatTurnCommand(new TurnContext(item,
                 [
                     IoC.Resolve<ICommand>("Commands.ApplyDamage", item),
-                    IoC.Resolve<ICommand>("Commands.DisableEntity", item),
-                    IoC.Resolve<ICommand>("Commands.CheckGameOver", item)
+                    IoC.Resolve<ICommand>("Commands.DisableEntity", item)
                 ], observer));
             }
         }).Execute();
@@ -40,8 +39,7 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
         var item = (TransactionalGameItem)args[0];
         return new CombatTurnCommand(new TurnContext(item,
         [
-            new DisableOnImpactCommand(IoC.Resolve<IFatalImpactTarget>("Adapters.IFatalImpactTarget", item)),
-            IoC.Resolve<ICommand>("Commands.CheckGameOver", item)
+            new DisableOnImpactCommand(IoC.Resolve<IFatalImpactTarget>("Adapters.IFatalImpactTarget", item))
         ], observer));
     }
 
@@ -50,7 +48,8 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
 
     private sealed class TurnContext(TransactionalGameItem item, IReadOnlyList<ICommand> steps, IGameOverObserver? observer) : ICombatTurnContext
     {
-        public TransactionalGameItem Item { get; } = item;
+        public ICombatTurnSession Session { get; } = new CombatTurnSession(item,
+            IoC.Resolve<CheckGameOverCommand>("Commands.CheckGameOver", item));
         public IReadOnlyList<ICommand> Steps { get; } = steps;
         public IGameOverObserver? Observer { get; } = observer;
     }

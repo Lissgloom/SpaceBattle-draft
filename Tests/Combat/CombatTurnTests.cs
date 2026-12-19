@@ -92,8 +92,8 @@ public sealed class CombatTurnTests : IocFixture
         new RegisterIoCDependencyCombatCommand().Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Commands.ApplyDamage", _ => new EmptyCommand()).Execute();
         IoC.Resolve<ICommand>("IoC.Register", "Commands.DisableEntity", _ => new EmptyCommand()).Execute();
-        IoC.Resolve<ICommand>("IoC.Register", "Commands.CheckGameOver", _ => new ActionCommand(() =>
-            journal.SetProperty(GameOverResult.PropertyName, new GameOverResult(true, null)))).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IGameOverCheckable", _ =>
+            new Outcome([], result => journal.SetProperty(GameOverResult.PropertyName, result))).Execute();
         if (observe)
         {
             var command = IoC.Resolve<ICommand>("Commands.Combat.Turn", journal, new Observer(_ => throw failure));
@@ -113,7 +113,6 @@ public sealed class CombatTurnTests : IocFixture
         var storage = new Moq.Mock<IAtomicGameItem>(Moq.MockBehavior.Strict);
         var a = new GameOverResult(true, "A");
         var b = new GameOverResult(true, "B");
-        var firstThread = 0;
         void Pause()
         {
             reached.Set();
@@ -121,28 +120,23 @@ public sealed class CombatTurnTests : IocFixture
         }
         storage.Setup(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>()))
             .Callback<IReadOnlyDictionary<string, object>>(raw.Publish);
-        storage.Setup(x => x.GetProperty(GameOverResult.PropertyName)).Returns(() =>
-        {
-            if (Environment.CurrentManagedThreadId == firstThread) Pause();
-            return raw.GetProperty(GameOverResult.PropertyName);
-        });
         var item = new TransactionalGameItem(storage.Object);
-        CombatTurnCommand Turn(GameOverResult result, Action<GameOverResult> notify) => new(new Context(item,
-            [new ActionCommand(() => item.SetProperty(GameOverResult.PropertyName, result))], new Observer(notify)));
-        var first = Turn(a, result => { Pause(); Assert.Same(a, result); });
-        var worker = Task.Factory.StartNew(() =>
+        CombatTurnCommand Turn(string team, Action<GameOverResult> notify)
         {
-            firstThread = Environment.CurrentManagedThreadId;
-            first.Execute();
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var outcome = new Outcome([team], result => item.SetProperty(GameOverResult.PropertyName, result));
+            return new(new Context(new CombatTurnSession(item, new CheckGameOverCommand(outcome)),
+                [new EmptyCommand()], new Observer(notify)));
+        }
+        var first = Turn("A", result => { Pause(); Assert.Equal(a, result); });
+        var worker = Task.Run(first.Execute);
         try
         {
             Assert.True(reached.Wait(timeout));
-            Assert.Same(a, raw.GetProperty(GameOverResult.PropertyName));
+            Assert.Equal(a, raw.GetProperty(GameOverResult.PropertyName));
             var notified = false;
-            Turn(b, result => { Assert.Same(b, result); notified = true; }).Execute();
+            Turn("B", result => { Assert.Equal(b, result); notified = true; }).Execute();
             Assert.True(notified);
-            Assert.Same(b, raw.GetProperty(GameOverResult.PropertyName));
+            Assert.Equal(b, raw.GetProperty(GameOverResult.PropertyName));
         }
         finally
         {
@@ -151,7 +145,34 @@ public sealed class CombatTurnTests : IocFixture
         }
     }
 
-    private sealed record Context(TransactionalGameItem Item, IReadOnlyList<ICommand> Steps, IGameOverObserver? Observer)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingFreshOutcomeRejectsTurnBeforePublish(bool observe)
+    {
+        var previous = new GameOverResult(true, "A");
+        var raw = new GameItem(new Dictionary<string, object> { ["outcome"] = previous, ["health"] = 5 });
+        var storage = new Moq.Mock<IAtomicGameItem>(Moq.MockBehavior.Strict);
+        storage.Setup(x => x.GetProperty(Moq.It.IsAny<string>())).Returns(raw.GetProperty);
+        var journal = new TransactionalGameItem(storage.Object);
+        var observer = new Moq.Mock<IGameOverObserver>();
+        var missing = new Outcome(["A"], _ => { });
+        var turn = new CombatTurnCommand(new Context(new CombatTurnSession(journal, new CheckGameOverCommand(missing)),
+            [new ActionCommand(() => journal.SetProperty("health", 0))], observe ? observer.Object : null));
+
+        Assert.Contains("stage", Assert.Throws<InvalidOperationException>(turn.Execute).Message);
+        Assert.Equal(5, journal.GetProperty("health"));
+        Assert.Same(previous, raw.GetProperty("outcome"));
+        storage.Verify(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>()), Moq.Times.Never);
+        observer.VerifyNoOtherCalls();
+    }
+
+    private sealed record Outcome(IEnumerable<string> ActiveTeams, Action<GameOverResult> Stage) : IGameOverCheckable
+    {
+        public void StageResult(GameOverResult result) => Stage(result);
+    }
+
+    private sealed record Context(ICombatTurnSession Session, IReadOnlyList<ICommand> Steps, IGameOverObserver? Observer)
         : ICombatTurnContext;
 
     private sealed class Observer(Action<GameOverResult> notify) : IGameOverObserver

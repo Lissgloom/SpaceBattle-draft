@@ -115,7 +115,8 @@ public sealed class FatalCollisionTests : IocFixture
             outcome.SetupGet(x => x.ActiveTeams).Returns(ActiveTeams);
             outcome.Setup(x => x.StageResult(It.IsAny<GameOverResult>()))
                 .Callback<GameOverResult>(result => journal.SetProperty(GameOverResult.PropertyName, result));
-            return new Turn(journal, [new ApplyDamageCommand(role), new DisableEntityCommand(role), new CheckGameOverCommand(outcome.Object)], observer.Object);
+            return new Turn(new CombatTurnSession(journal, new CheckGameOverCommand(outcome.Object)),
+                [new ApplyDamageCommand(role), new DisableEntityCommand(role)], observer.Object);
         }
 
         IEnumerable<string> ActiveTeams()
@@ -126,7 +127,7 @@ public sealed class FatalCollisionTests : IocFixture
         }
     }
 
-    private sealed record Turn(TransactionalGameItem Item, IReadOnlyList<ICommand> Steps, IGameOverObserver Observer)
+    private sealed record Turn(ICombatTurnSession Session, IReadOnlyList<ICommand> Steps, IGameOverObserver Observer)
         : ICombatTurnContext;
 
     private sealed class DamageRole(IGameItem item, string key, int damage) : IDamageApplicable, IEntityDisableContext
