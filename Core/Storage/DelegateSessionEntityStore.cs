@@ -1,5 +1,6 @@
 namespace SpaceBattle.Lib;
 
+[System.ComponentModel.Description("Only calls through this instance share its lock. For direct or independent clients, implement ISessionEntityStore.SaveBatch with a storage-native transaction.")]
 public sealed class DelegateSessionEntityStore : ISessionEntityStore
 {
     private readonly object _gate = new();

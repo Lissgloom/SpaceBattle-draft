@@ -178,6 +178,81 @@ public sealed class GameBuilderRollbackTests : IocFixture
         Assert.NotNull(context.Repository.Retrieve("entity"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeBatchPublishesOneSnapshotOrKeepsTheOriginal(bool fail)
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        Register("Game.Session.CreateCommandQueue", _ => new Mock<ICommandContainer>().Object);
+        Register("Game.Session.WrapReceiver", _ => new Mock<ICommandReceiver>().Object);
+        var plan = new GameSessionBlueprint("session", [new("existing", new Dictionary<string, object>()),
+            new("new", new Dictionary<string, object>())], new Dictionary<string, string[]>(), 10);
+        var timeout = TimeSpan.FromSeconds(10);
+        using var staged = new ManualResetEventSlim();
+        using var observed = new ManualResetEventSlim();
+        var failure = new InvalidOperationException("Batch rejected.");
+        var external = new SnapshotStore(id =>
+        {
+            if (id == "existing")
+            {
+                staged.Set();
+                Assert.True(observed.Wait(timeout));
+            }
+            else if (fail) throw failure;
+        });
+        var before = external.Snapshot;
+        Register("Game.Repository.Create", _ => external);
+        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
+        var reader = Task.Run(() =>
+        {
+            Assert.True(staged.Wait(timeout));
+            var snapshot = external.Snapshot;
+            observed.Set();
+            return snapshot;
+        });
+
+        if (fail)
+        {
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => builder.Build(plan)));
+            Assert.Same(before, external.Snapshot);
+        }
+        else
+        {
+            var session = builder.Build(plan);
+            Assert.NotSame(before["existing"], external.Retrieve("existing"));
+            Assert.Same(external.Snapshot["new"], session.Repository.Retrieve("new"));
+            Assert.Same(before["other"], external.Retrieve("other"));
+        }
+        Assert.Same(before, await reader.WaitAsync(timeout));
+    }
+
+    private sealed class SnapshotStore(Action<string> afterStage) : ISessionEntityStore
+    {
+        private readonly object _writer = new();
+        private volatile IReadOnlyDictionary<string, IGameItem> _published =
+            new Dictionary<string, IGameItem> { ["existing"] = new GameItem(), ["other"] = new GameItem() };
+
+        public IReadOnlyDictionary<string, IGameItem> Snapshot => _published;
+        public IGameItem Retrieve(string entityId) => Snapshot[entityId];
+        public void Save(string entityId, IGameItem entity) => throw new NotSupportedException();
+        public void Remove(string entityId) => throw new NotSupportedException();
+
+        public void SaveBatch(IReadOnlyCollection<KeyValuePair<string, IGameItem>> entities)
+        {
+            lock (_writer)
+            {
+                var next = new Dictionary<string, IGameItem>(_published);
+                foreach (var (id, item) in entities)
+                {
+                    next[id] = item;
+                    afterStage(id);
+                }
+                _published = next;
+            }
+        }
+    }
+
     private static void Register(string key, Func<object[], object> factory) =>
         IoC.Resolve<ICommand>("IoC.Register", key, factory).Execute();
 
