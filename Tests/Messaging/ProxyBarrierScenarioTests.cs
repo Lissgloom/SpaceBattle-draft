@@ -19,7 +19,7 @@ public sealed class ProxyBarrierScenarioTests
         state.Advance("game", 1);
         var wakes = 0;
         var effects = 0;
-        var barrier = new AgentResponseBarrier(1, ["AgentA"], TimeSpan.FromSeconds(1), clock,
+        var barrier = new AgentResponseBarrier(1, ["AgentA"], TimeSpan.FromSeconds(1), clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         var target = new Moq.Mock<IAgentTurnCoordinator>();
         var error = new InvalidOperationException();
@@ -69,7 +69,7 @@ public sealed class ProxyBarrierScenarioTests
                 }));
         var agentA = Route("AgentA", 1);
         var agentB = Route("AgentB", 10);
-        AgentResponseBarrier Start(long turn) => new(turn, ["AgentA", "AgentB"], timeout, clock,
+        AgentResponseBarrier Start(long turn) => new(turn, ["AgentA", "AgentB"], timeout, clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
 
         var first = Start(generation);
@@ -120,7 +120,7 @@ public sealed class ProxyBarrierScenarioTests
     {
         var clock = new TurnClock();
         var wakes = 0;
-        var barrier = new AgentResponseBarrier(7, ["AgentA"], TimeSpan.FromSeconds(1), clock,
+        var barrier = new AgentResponseBarrier(7, ["AgentA"], TimeSpan.FromSeconds(1), clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         var target = new Moq.Mock<IAgentTurnCoordinator>(Moq.MockBehavior.Strict);
         var error = new InvalidOperationException();
@@ -141,7 +141,7 @@ public sealed class ProxyBarrierScenarioTests
     {
         var clock = new TurnClock();
         var wakes = 0;
-        var barrier = new AgentResponseBarrier(7, ["AgentA", "AgentB"], TimeSpan.FromSeconds(1), clock,
+        var barrier = new AgentResponseBarrier(7, ["AgentA", "AgentB"], TimeSpan.FromSeconds(1), clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         var target = new Moq.Mock<IAgentTurnCoordinator>(Moq.MockBehavior.Strict);
         var coordinator = new BarrierTurnCoordinator(target.Object, barrier);
@@ -167,7 +167,7 @@ public sealed class ProxyBarrierScenarioTests
         var watchdog = TimeSpan.FromSeconds(5);
         var clock = new TurnClock();
         var wakes = 0;
-        var barrier = new AgentResponseBarrier(generation, ["AgentA", "AgentB"], timeout, clock,
+        var barrier = new AgentResponseBarrier(generation, ["AgentA", "AgentB"], timeout, clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         Assert.True(barrier.Record(generation, "AgentA"));
         clock.Advance(timeout - TimeSpan.FromTicks(1));
@@ -203,6 +203,35 @@ public sealed class ProxyBarrierScenarioTests
     {
         public Queue<ICommand> Commands { get; } = new();
         public void Receive(ICommand command) => Commands.Enqueue(command);
+    }
+
+    [Fact]
+    public async Task ReplyAndTimeoutWakeInTheirOwnGameScopesAfterSuspension()
+    {
+        var clock = new TurnClock();
+        var timeout = TimeSpan.FromSeconds(1);
+        AgentResponseBarrier Start(string game, TurnClock timer, Action<string> observe)
+        {
+            var scope = new Scope();
+            new InSeparateScopeCommand(new ActionCommand(() =>
+                IoC.Resolve<ICommand>("IoC.Register", "Game.Id", _ => game).Execute()), scope).Execute();
+            scope.Freeze();
+            return new AgentResponseBarrier(1, ["agent"], timeout, timer, scope,
+                new ActionCommand(() => observe(IoC.Resolve<string>("Game.Id"))));
+        }
+
+        string? first = null, second = null;
+        var replied = Start("alpha", new TurnClock(), id => first = id);
+        var silent = Start("beta", clock, id => second = id);
+        Assert.False(replied.Completion.IsCompleted);
+        Assert.False(silent.Completion.IsCompleted);
+        await Task.Yield();
+        Assert.True(replied.Record(1, "agent"));
+        Assert.True(await replied.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+        clock.Advance(timeout);
+        Assert.False(await silent.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("alpha", first);
+        Assert.Equal("beta", second);
     }
 
     private sealed class TurnClock : TimeProvider

@@ -10,7 +10,7 @@ public sealed class AgentResponseBarrier
     private int _pending;
 
     public AgentResponseBarrier(long generation, IEnumerable<string> agents, TimeSpan timeout,
-        TimeProvider clock, ICommand wake)
+        TimeProvider clock, Scope gameScope, ICommand wake)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(generation);
         ArgumentNullException.ThrowIfNull(agents);
@@ -25,7 +25,7 @@ public sealed class AgentResponseBarrier
         }
         _generation = generation;
         if (_remaining.Count == 0) _finished.SetResult(true);
-        Completion = WaitAndWakeAsync(timeout, clock, wake);
+        Completion = WaitAndWakeAsync(timeout, clock, new InSeparateScopeCommand(wake, gameScope));
     }
 
     public Task<bool> Completion { get; }
@@ -62,7 +62,7 @@ public sealed class AgentResponseBarrier
         }
     }
 
-    private async Task<bool> WaitAndWakeAsync(TimeSpan timeout, TimeProvider clock, ICommand wake)
+    private async Task<bool> WaitAndWakeAsync(TimeSpan timeout, TimeProvider clock, InSeparateScopeCommand wake)
     {
         try { await _finished.Task.WaitAsync(timeout, clock).ConfigureAwait(false); }
         catch (TimeoutException)
