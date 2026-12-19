@@ -9,6 +9,43 @@ namespace SpaceBattle.Tests.Negotiation;
 public sealed class RuleAgreementTests : IocFixture
 {
     [Fact]
+    public void ActivationRejectsUpdatesConfirmationAndNestedActivation()
+    {
+        var schema = new RuleSetBuilder().Build(1);
+        var manager = new RuleVersionManager(schema, new CompositeRuleValidator([]));
+        manager.Confirm(1);
+        var confirmed = manager.Current;
+
+        manager.WithConfirmed(1, version =>
+        {
+            Assert.Same(confirmed, version);
+            Assert.Throws<InvalidOperationException>(() => manager.UpdateSchema(schema));
+            Assert.Throws<InvalidOperationException>(() => manager.Confirm(1));
+            Assert.Throws<InvalidOperationException>(() => manager.WithConfirmed(1, _ => { }));
+            Assert.Same(confirmed, manager.RequireConfirmed(1));
+        });
+
+        Assert.Same(confirmed, manager.Current);
+    }
+
+    [Fact]
+    public void FailedActivationAllowsRetryAndNextRevision()
+    {
+        var schema = new RuleSetBuilder().Build(1);
+        var manager = new RuleVersionManager(schema, new CompositeRuleValidator([]));
+        manager.Confirm(1);
+        var failure = new InvalidOperationException("Publication failed.");
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
+            manager.WithConfirmed(1, _ => throw failure)));
+
+        manager.WithConfirmed(1, version => Assert.True(version.IsConfirmed));
+        manager.UpdateSchema(schema);
+        Assert.False(manager.Current.IsConfirmed);
+        manager.Confirm(2);
+        Assert.Equal(2, manager.RequireConfirmed(2).Version);
+    }
+
+    [Fact]
     public async Task UpdateWinsAgainstLastVoteForPreviousRevision()
     {
         var original = new RuleSetBuilder().Build(1);

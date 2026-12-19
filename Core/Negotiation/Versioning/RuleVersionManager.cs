@@ -6,6 +6,7 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     private readonly IRuleValidator _validator;
     private readonly object _gate = new();
     private RuleVersion _currentVersion;
+    private bool _isActivating;
     public RuleVersionManager(RuleSet initialSchema, IRuleValidator validator)
     {
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
@@ -23,7 +24,18 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     public void WithConfirmed(int expectedVersion, Action<RuleVersion> activate)
     {
         ArgumentNullException.ThrowIfNull(activate);
-        lock (_gate) activate(RequireConfirmed(expectedVersion));
+        lock (_gate)
+        {
+            EnsureNotActivating();
+            var confirmed = RequireConfirmed(expectedVersion);
+            _isActivating = true;
+            try { activate(confirmed); }
+            finally { _isActivating = false; }
+        }
+    }
+    private void EnsureNotActivating()
+    {
+        if (_isActivating) throw new InvalidOperationException("Rules activation is already in progress.");
     }
     private void Validate(RuleSet schema)
     {
@@ -34,6 +46,7 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     {
         lock (_gate)
         {
+            EnsureNotActivating();
             Validate(newSchema);
             _currentVersion = new RuleVersion(newSchema, checked(_currentVersion.Version + 1));
         }
@@ -42,6 +55,7 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     {
         lock (_gate)
         {
+            EnsureNotActivating();
             if (expectedVersion != _currentVersion.Version) throw new InvalidOperationException("Stale rules confirmation.");
             _currentVersion = new RuleVersion(_currentVersion.Schema, _currentVersion.Version, true);
         }
