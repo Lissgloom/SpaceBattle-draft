@@ -60,6 +60,8 @@ public class InMemoryGameRepository : IGameRepository
         }
     }
 
+    IReadOnlyGameItem IGameEntityReader.Retrieve(string entityId) => Retrieve(entityId);
+
     public IGameItem Retrieve(string entityId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);

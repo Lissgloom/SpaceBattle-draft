@@ -1,2 +1,2 @@
 namespace SpaceBattle.Lib;
-public interface IGameEntityReader { IGameItem Retrieve(string entityId); }
+public interface IGameEntityReader { IReadOnlyGameItem Retrieve(string entityId); }
