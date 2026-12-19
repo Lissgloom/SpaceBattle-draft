@@ -14,7 +14,7 @@ public sealed class Scope
     internal Scope(Scope parent, bool redirecting) : this(parent) => IsRedirecting = redirecting;
 
     internal bool IsRedirecting { get; }
-    internal List<string>? MacroPath { get; private init; }
+    internal object? SnapshotContext { get; private init; }
     private Scope? MacroOrigin { get; init; }
     internal bool HasPinnedRedirect { get; private init; }
     public Scope? Parent => Volatile.Read(ref _parent);
@@ -31,16 +31,16 @@ public sealed class Scope
         lock (_registrationGate) _frozen = true;
     }
 
-    internal Scope PinForMacro() => PinChain(this, [], this);
+    internal Scope PinForMacro(object context) => PinChain(this, context, this);
 
-    private static Scope PinChain(Scope source, List<string>? path = null, Scope? origin = null)
+    private static Scope PinChain(Scope source, object? context = null, Scope? origin = null)
     {
         var parent = source.Parent is { } ancestor ? PinChain(ancestor) : null;
         return new Scope(parent)
         {
             _dependencies = Volatile.Read(ref source._dependencies),
             _frozen = true,
-            MacroPath = path,
+            SnapshotContext = context,
             MacroOrigin = origin,
             HasPinnedRedirect = source.IsRedirecting || parent?.HasPinnedRedirect == true
         };
