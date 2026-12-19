@@ -1,4 +1,5 @@
 namespace SpaceBattle.Lib;
+[System.ComponentModel.Description("The host binds the game scope, authenticated actor, action and object to the same operation as the decorator, choosing live permissions or a snapshot at the tick boundary.")]
 public sealed class RegisterAuthDependenciesCommand : ICommand
 {
     private readonly IAuthRepository _repository;

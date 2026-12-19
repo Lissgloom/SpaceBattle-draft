@@ -117,6 +117,48 @@ public sealed class AuthConcurrencyTests
         Assert.Throws<ArgumentNullException>(() => new CheckPermissionCommand(new MissingPrincipalContext(acl)).Execute());
     }
 
+    [Fact]
+    public void HostChecksTheSameMoveAndTargetAtEachTickBoundary()
+    {
+        var scope = new Scope();
+        var roles = new Dictionary<string, Motion> { ["object"] = new(), ["other"] = new() };
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            new RegisterAuthDependenciesCommand(new AuthTreeRepository()).Execute();
+            var acl = IoC.Resolve<AuthTreeRepository>("Authorization.Repository");
+            IoC.Resolve<ICommand>("IoC.Register", "Adapters.IMoving", args => roles[(string)args[0]]).Execute();
+            IoC.Resolve<ICommand>("IoC.Register", "Commands.Move", args =>
+            {
+                var role = IoC.Resolve<IMoving>("Adapters.IMoving", args);
+                return new ActionCommand(() => role.Position += role.Velocity);
+            }).Execute();
+
+            ICommand AtTick(string id)
+            {
+                var permission = new SnapshotContext(acl.CreateSnapshot(), id);
+                var operation = IoC.Resolve<ICommand>("Commands." + permission.Action, permission.ObjectId);
+                return new AuthorizedCommandDecorator(operation, permission);
+            }
+
+            acl.AddPermission("user", "object", "Move");
+            acl.AddPermission("user", "other", "Rotate");
+            var admitted = AtTick("object");
+            Assert.Throws<UnauthorizedAccessException>(() => AtTick("other").Execute());
+            Assert.Equal(new Point(1, 2), roles["other"].Position);
+            acl.RemovePermission("user", "object", "Move");
+            admitted.Execute();
+            Assert.Equal(new Point(4, 6), roles["object"].Position);
+            Assert.Throws<UnauthorizedAccessException>(() => AtTick("object").Execute());
+            Assert.Equal(new Point(4, 6), roles["object"].Position);
+        }), scope).Execute();
+    }
+
+    private sealed class Motion : IMoving
+    {
+        public Point Position { get; set; } = new(1, 2);
+        public Vector Velocity => new(3, 4);
+    }
+
     private sealed record MissingPrincipalContext(IPermissionCheckRepository Repository) : IPermissionCheckContext
     {
         public IAuthenticatedPrincipal Principal => null!;
@@ -124,11 +166,10 @@ public sealed class AuthConcurrencyTests
         public string Action => "Move";
     }
 
-    private sealed record SnapshotContext(IPermissionCheckRepository Repository) : IPermissionCheckContext, IAuthenticatedPrincipal
+    private sealed record SnapshotContext(IPermissionCheckRepository Repository, string ObjectId = "object") : IPermissionCheckContext, IAuthenticatedPrincipal
     {
         public IAuthenticatedPrincipal Principal => this;
         public string SubjectId => "user";
-        public string ObjectId => "object";
         public string Action => "Move";
     }
 }
