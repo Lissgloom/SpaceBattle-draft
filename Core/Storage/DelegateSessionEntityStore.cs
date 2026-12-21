@@ -18,18 +18,27 @@ public sealed class DelegateSessionEntityStore : ISessionEntityStore
         _retrieve = retrieve;
     }
 
-    public void Save(string entityId, IGameItem entity) { lock (_gate) _save(entityId, entity); }
-    public void Remove(string entityId) { lock (_gate) _remove(entityId); }
-    public IGameItem Retrieve(string entityId) { lock (_gate) return _retrieve(entityId); }
+    private bool _isSaving;
+
+    private void EnsureIdle()
+    {
+        if (_isSaving) throw new InvalidOperationException("A batch is being saved.");
+    }
+
+    public void Save(string entityId, IGameItem entity) { lock (_gate) { EnsureIdle(); _save(entityId, entity); } }
+    public void Remove(string entityId) { lock (_gate) { EnsureIdle(); _remove(entityId); } }
+    public IGameItem Retrieve(string entityId) { lock (_gate) { EnsureIdle(); return _retrieve(entityId); } }
 
     public void SaveBatch(IReadOnlyCollection<KeyValuePair<string, IGameItem>> entities)
     {
-        var batch = SessionEntityBatch.Validate(entities);
         lock (_gate)
         {
+            EnsureIdle();
             var undo = new Stack<(string Id, IGameItem? Previous)>();
+            _isSaving = true;
             try
             {
+                var batch = SessionEntityBatch.Validate(entities);
                 foreach (var (id, item) in batch)
                 {
                     IGameItem? previous;
@@ -54,6 +63,7 @@ public sealed class DelegateSessionEntityStore : ISessionEntityStore
                 if (errors.Count > 1) throw new AggregateException(errors);
                 throw;
             }
+            finally { _isSaving = false; }
         }
     }
 }
