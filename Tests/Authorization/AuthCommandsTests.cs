@@ -6,6 +6,84 @@ namespace SpaceBattle.Tests;
 
 public class AuthCommandsTests
 {
+    private sealed class Step(Action<ITransactionContext> apply) : ITransactionalOperation
+    {
+        public void Apply(ITransactionContext transaction) => apply(transaction);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AuthorizationPreservesOuterJournal(bool wrapped, bool fail)
+    {
+        var count = 0;
+        var repository = new Mock<IAuthRepository>();
+        repository.Setup(r => r.CheckPermission("1", "10", "Move")).Returns(true);
+        var inner = new TransactionalMacroCommand([new Step(context =>
+        {
+            count++;
+            context.OnRollback(() => count--);
+        })]);
+        ICommand command = wrapped
+            ? new AuthorizedCommandDecorator(inner, CreateContext(repository.Object, "1", "10", "Move"))
+            : inner;
+        var outer = new TransactionalMacroCommand([Assert.IsAssignableFrom<ITransactionalOperation>(command),
+            new Step(_ =>
+            {
+                Assert.Equal(1, count);
+                if (fail) throw new InvalidOperationException();
+            })]);
+        if (fail) Assert.Throws<InvalidOperationException>(outer.Execute);
+        else outer.Execute();
+        Assert.Equal(fail ? 0 : 1, count);
+    }
+
+    [Fact]
+    public void NestedMacroUnderAuthorizationSharesCompensations()
+    {
+        var count = 0;
+        var repository = new Mock<IAuthRepository>();
+        repository.Setup(r => r.CheckPermission("1", "10", "Move")).Returns(true);
+        var inner = new TransactionalMacroCommand([new Step(context =>
+        {
+            count++;
+            context.OnRollback(() => count--);
+        })]);
+        var command = new AuthorizedCommandDecorator(new MacroCommand([inner]),
+            CreateContext(repository.Object, "1", "10", "Move"));
+        var item = new TransactionalGameItem(new GameItem());
+        var plan = new MacroCommand([command, new ActionCommand(() => throw new InvalidOperationException())]);
+        Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(plan));
+        Assert.Equal(0, count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PermissionPrecedesEffectsAndRegistration(bool allowed)
+    {
+        var count = 0;
+        var repository = new Mock<IAuthRepository>();
+        repository.Setup(r => r.CheckPermission("1", "10", "Move")).Returns(allowed);
+        ICommand inner = allowed ? new ActionCommand(() => count++) : new TransactionalMacroCommand([new Step(context =>
+        {
+            count++;
+            context.OnRollback(() => count--);
+        })]);
+        var operation = Assert.IsAssignableFrom<ITransactionalOperation>(
+            new AuthorizedCommandDecorator(inner, CreateContext(repository.Object, "1", "10", "Move")));
+        if (allowed) new TransactionalMacroCommand([operation]).Execute();
+        else
+        {
+            var journal = new Mock<ITransactionContext>(MockBehavior.Strict);
+            Assert.Throws<UnauthorizedAccessException>(() => operation.Apply(journal.Object));
+            journal.VerifyNoOtherCalls();
+        }
+        Assert.Equal(allowed ? 1 : 0, count);
+    }
+
     [Fact]
     public void DecoratorRejectsNullArguments()
     {
