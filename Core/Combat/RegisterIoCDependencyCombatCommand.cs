@@ -49,7 +49,7 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
     private sealed class TurnContext(TransactionalGameItem item, IReadOnlyList<ICommand> steps, IGameOverObserver? observer) : ICombatTurnContext
     {
         public ICombatTurnSession Session { get; } = new CombatTurnSession(item,
-            IoC.Resolve<CheckGameOverCommand>("Commands.CheckGameOver", item));
+            IoC.Resolve<IGameOverCheckCommand>("Commands.CheckGameOver", item));
         public IReadOnlyList<ICommand> Steps { get; } = steps;
         public IGameOverObserver? Observer { get; } = observer;
     }

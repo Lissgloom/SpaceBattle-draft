@@ -5,7 +5,7 @@ public interface ICombatTurnSession
     GameOverResult Execute(ICommand turn);
 }
 
-public sealed class CombatTurnSession(TransactionalGameItem journal, CheckGameOverCommand outcome) : ICombatTurnSession
+public sealed class CombatTurnSession(TransactionalGameItem journal, IGameOverCheckCommand outcome) : ICombatTurnSession
 {
     public GameOverResult Execute(ICommand turn)
     {

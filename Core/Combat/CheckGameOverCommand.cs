@@ -1,12 +1,17 @@
 namespace SpaceBattle.Lib;
 
-public sealed class CheckGameOverCommand : ICommand
+public interface IGameOverCheckCommand : ICommand
+{
+    GameOverResult EvaluateAndStage();
+}
+
+public sealed class CheckGameOverCommand : IGameOverCheckCommand
 {
     private readonly IGameOverCheckable _target;
     public CheckGameOverCommand(IGameOverCheckable target) { ArgumentNullException.ThrowIfNull(target); _target = target; }
     public void Execute() => EvaluateAndStage();
 
-    internal GameOverResult EvaluateAndStage()
+    public GameOverResult EvaluateAndStage()
     {
         var teams = _target.ActiveTeams;
         ArgumentNullException.ThrowIfNull(teams);
