@@ -11,6 +11,7 @@ public sealed class StorageGameSession
     private readonly string _profileId;
     private List<StorageCommandLink>? _decodingReferences;
     private bool _migrating;
+    private bool _queueFrozen;
     private Ownership _ownership;
     private bool _restoring;
     private int _callbackDepth;
@@ -174,6 +175,7 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
+            CheckQueueWritable();
             if (_migrating || _ownership == Ownership.Retired) return false;
             CheckOwner();
             if (!_pending.TryDequeue(out var entry)) return false;
@@ -189,7 +191,7 @@ public sealed class StorageGameSession
         {
             CheckOwner();
             CheckSnapshotBoundary();
-            return Capture();
+            return Capture(out _);
         }
     }
 
@@ -203,8 +205,7 @@ public sealed class StorageGameSession
             CheckOwner();
             CheckSnapshotBoundary();
             if (_migrating) throw new InvalidOperationException("Transfer is already in progress.");
-            snapshot = Capture();
-            prefix = _pending.Count;
+            snapshot = Capture(out prefix);
             _migrating = true;
         }
 
@@ -229,7 +230,9 @@ public sealed class StorageGameSession
                 if (destination is null) throw new InvalidOperationException("Transfer callback did not prepare a destination.");
                 lock (destination._gate)
                 {
-                    destination.AppendTail(_pending.Skip(prefix));
+                    _queueFrozen = true;
+                    try { destination.AppendTail(_pending.Skip(prefix)); }
+                    finally { _queueFrozen = false; }
                     _pending.Clear();
                     _links.Clear();
                     _ownership = Ownership.Retired;
@@ -271,9 +274,17 @@ public sealed class StorageGameSession
         }
     }
 
-    private byte[] Capture() => InvokeCallback(() =>
+    private byte[] Capture(out int prefix)
     {
         var pending = _pending.ToArray();
+        prefix = pending.Length;
+        _queueFrozen = true;
+        try { return InvokeCallback(() => Serialize(pending)); }
+        finally { _queueFrozen = false; }
+    }
+
+    private byte[] Serialize(PendingEntry[] pending)
+    {
         var savedLinks = pending.ToDictionary(entry => entry.Descriptor.Id, entry => entry.Command);
         foreach (var entry in pending)
             foreach (var link in entry.References) ValidateLink(link, savedLinks);
@@ -283,7 +294,7 @@ public sealed class StorageGameSession
                 EncodeProperty(pair.Value.GetProperty(property.Key), property.Value, items, savedLinks))).ToArray())).ToArray();
         return JsonSerializer.SerializeToUtf8Bytes(new StorageSnapshot(_profileId, Generation, entities,
             pending.Select(entry => entry.Descriptor).ToArray()));
-    });
+    }
 
     private static JsonElement EncodeProperty(object value, string codec, IReadOnlyDictionary<string, IGameItem> items,
         IReadOnlyDictionary<Guid, StorageCommandLink> savedLinks)
@@ -318,8 +329,14 @@ public sealed class StorageGameSession
         finally { _callbackDepth--; }
     }
 
+    private void CheckQueueWritable()
+    {
+        if (_queueFrozen) throw new InvalidOperationException("The queue is frozen during capture or tail handoff.");
+    }
+
     private void CheckOwner()
     {
+        CheckQueueWritable();
         if (_ownership != Ownership.Active) throw new InvalidOperationException($"The session cannot act as owner: {_ownership}.");
     }
 

@@ -159,9 +159,9 @@ public sealed partial class StorageSessionTransferTests : IocFixture
     }
 
     [Theory]
-    [InlineData("{\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[{\"Name\":\"count\",\"Codec\":\"reference\",\"Payload\":5}]}],\"Pending\":[]}")]
-    [InlineData("{\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[{\"Name\":\"wrong\",\"Codec\":\"int\",\"Payload\":5}]}],\"Pending\":[]}")]
-    [InlineData("{\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[]}],\"Pending\":[]}")]
+    [InlineData("{\"SchemaVersion\":1,\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[{\"Name\":\"count\",\"Codec\":\"reference\",\"Payload\":5}]}],\"Pending\":[]}")]
+    [InlineData("{\"SchemaVersion\":1,\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[{\"Name\":\"wrong\",\"Codec\":\"int\",\"Payload\":5}]}],\"Pending\":[]}")]
+    [InlineData("{\"SchemaVersion\":1,\"Profile\":\"battle-v1\",\"Generation\":8,\"Entities\":[{\"Id\":\"target\",\"Properties\":[]}],\"Pending\":[]}")]
     public void InvalidSnapshotsFailBeforePublishingSession(string json) =>
         Assert.Throws<InvalidDataException>(() => StorageGameSession.Restore(System.Text.Encoding.UTF8.GetBytes(json), Parent(1)));
 

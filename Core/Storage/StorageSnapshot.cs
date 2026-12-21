@@ -10,9 +10,10 @@ public sealed record StorageCommandDescriptor(string Codec, JsonElement Payload)
 }
 public sealed record StorageEncodedProperty(string Name, string Codec, JsonElement Payload);
 public sealed record StorageEntitySnapshot(string Id, StorageEncodedProperty[] Properties);
-public sealed record StorageSnapshot(string Profile, long Generation, StorageEntitySnapshot[] Entities, StorageCommandDescriptor[] Pending)
+public sealed record StorageSnapshot(string Profile, [property: JsonRequired] long Generation, StorageEntitySnapshot[] Entities, StorageCommandDescriptor[] Pending)
 {
     public const int CurrentSchemaVersion = 1;
+    [JsonRequired]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
     internal static StorageSnapshot Read(byte[] bytes)
@@ -21,7 +22,7 @@ public sealed record StorageSnapshot(string Profile, long Generation, StorageEnt
         StorageSnapshot model;
         try
         {
-            model = JsonSerializer.Deserialize<StorageSnapshot>(bytes, new JsonSerializerOptions { AllowDuplicateProperties = false })
+            model = JsonSerializer.Deserialize<StorageSnapshot>(bytes, new JsonSerializerOptions { AllowDuplicateProperties = false, PropertyNameCaseInsensitive = true })
                 ?? throw new FormatException("Missing storage snapshot.");
         }
         catch (JsonException error) { throw new FormatException("Invalid storage snapshot JSON.", error); }
