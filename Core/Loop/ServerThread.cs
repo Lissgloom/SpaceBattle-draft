@@ -7,7 +7,8 @@ public sealed class ServerThread : IWorkerStart
 
     public ServerThread(IGameLoop loop, Scope scope)
     {
-        var scopedLoop = new InSeparateScopeCommand(new GameLoopCommand(loop), scope);
+        ArgumentNullException.ThrowIfNull(loop);
+        var scopedLoop = new InSeparateScopeCommand(new GameLoopCommand(new ScopedGameLoop(loop, scope)), scope);
         _thread = new Thread(() => Run(scopedLoop)) { IsBackground = true };
     }
 

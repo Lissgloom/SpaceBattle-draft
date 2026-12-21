@@ -8,6 +8,42 @@ public sealed class WorkerThreadTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task EachCommandAndHandlerStartsInGameScope(bool fail)
+    {
+        var game = new Scope();
+        var foreign = new Scope();
+        var queue = new BoundedCommandQueue(2);
+        var seen = new List<Scope>();
+        void Switch() => IoC.Resolve<ICommand>("Scopes.Current.Set", foreign).Execute();
+        void Observe() => seen.Add(IoC.Resolve<Scope>("Scopes.Current"));
+        var first = new ActionCommand(() =>
+        {
+            Switch();
+            if (fail) throw new InvalidOperationException();
+        });
+        queue.Push(first);
+        queue.Push(new ActionCommand(Observe));
+        queue.SoftStop();
+        var worker = new ServerThread(new WorkerThreadLoop(queue, (failed, error) =>
+        {
+            Assert.Same(first, failed);
+            Assert.IsType<InvalidOperationException>(error);
+            Observe();
+            Switch();
+            return new ActionCommand(() =>
+            {
+                Observe();
+                Switch();
+            });
+        }), game);
+        worker.Start();
+        await worker.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Enumerable.Repeat(game, fail ? 3 : 1), seen);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task EmptyMailboxWakesOnCommandOrStop(bool enqueue)
     {
         var queue = new BoundedCommandQueue(1);
