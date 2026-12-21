@@ -1,6 +1,11 @@
 namespace SpaceBattle.Lib;
 
-public sealed class ProjectileInitializer : IWeaponized
+public interface ICompensableProjectileInitializer : IWeaponized
+{
+    void Withdraw();
+}
+
+public sealed class ProjectileInitializer : ICompensableProjectileInitializer
 {
     private readonly ProjectileRegistry _registry;
     private readonly Guid _id;
@@ -12,6 +17,8 @@ public sealed class ProjectileInitializer : IWeaponized
         _registry = registry;
         _id = id;
     }
+
+    void ICompensableProjectileInitializer.Withdraw() => _registry.Withdraw(_id);
 
     public void Initialize(Point position, Vector velocity, Angle direction)
     {

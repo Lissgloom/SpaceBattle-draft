@@ -5,7 +5,12 @@ public interface IAmmunition
     void WithRound(Action publishAtomically);
 }
 
-public sealed class LimitedAmmunition : IAmmunition
+public interface IRefundableAmmunition : IAmmunition
+{
+    void RefundRound();
+}
+
+public sealed class LimitedAmmunition : IRefundableAmmunition
 {
     private readonly object _gate = new();
     private int _remaining;
@@ -19,6 +24,11 @@ public sealed class LimitedAmmunition : IAmmunition
     public int Remaining
     {
         get { lock (_gate) return _remaining; }
+    }
+
+    void IRefundableAmmunition.RefundRound()
+    {
+        lock (_gate) _remaining++;
     }
 
     public void WithRound(Action publishAtomically)

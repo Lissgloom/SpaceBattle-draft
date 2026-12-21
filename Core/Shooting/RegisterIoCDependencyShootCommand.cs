@@ -23,8 +23,30 @@ public sealed class RegisterIoCDependencyShootCommand : ICommand
             throw new ArgumentException("Commands.FireWithAmmo expects one non-null target.", nameof(args));
         var scope = IoC.Resolve<Scope>("Scopes.Current");
         var ammo = IoC.Resolve<IAmmunition>("Adapters.IAmmunition", target);
-        var publishAtomically = new InSeparateScopeCommand(
-            new ActionCommand(() => IoC.Resolve<ICommand>("Commands.Fire", target).Execute()), scope);
-        return new ActionCommand(() => ammo.WithRound(publishAtomically.Execute));
+        return new LimitedFire(ammo, action => new InSeparateScopeCommand(
+            new ActionCommand(() => action(IoC.Resolve<ICommand>("Commands.Fire", target))), scope).Execute());
+    }
+
+    private sealed class LimitedFire(IAmmunition ammo, Action<Action<ICommand>> dispatch)
+        : ICommand, ITransactionalOperation
+    {
+        public void Execute() => ammo.WithRound(() => dispatch(command => command.Execute()));
+
+        public void Apply(ITransactionContext transaction)
+        {
+            ArgumentNullException.ThrowIfNull(transaction);
+            if (ammo is not IRefundableAmmunition refundable)
+                throw new NotSupportedException("Transactional fire requires refundable ammunition.");
+            ammo.WithRound(() =>
+            {
+                dispatch(command =>
+                {
+                    if (command is not ITransactionalOperation shot)
+                        throw new NotSupportedException("Commands.Fire must support transactions.");
+                    shot.Apply(transaction);
+                });
+                transaction.OnRollback(refundable.RefundRound);
+            });
+        }
     }
 }

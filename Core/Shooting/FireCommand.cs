@@ -1,6 +1,6 @@
 namespace SpaceBattle.Lib;
 
-public class FireCommand : ICommand
+public class FireCommand : ICommand, ITransactionalOperation
 {
     private readonly IShootable _shootable;
 
@@ -10,7 +10,15 @@ public class FireCommand : ICommand
         _shootable = shootable;
     }
 
-    public void Execute()
+    public void Execute() => Fire(null);
+
+    public void Apply(ITransactionContext transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        Fire(transaction);
+    }
+
+    private void Fire(ITransactionContext? transaction)
     {
         var position = _shootable.Position;
         var velocity = _shootable.Velocity;
@@ -23,6 +31,19 @@ public class FireCommand : ICommand
         ArgumentNullException.ThrowIfNull(projectile);
         if (position.Dimension != velocity.Dimension)
             throw new ArgumentException("Position and velocity dimensions must match.");
-        projectile.Initialize(position, velocity, direction);
+        if (transaction is null)
+        {
+            projectile.Initialize(position, velocity, direction);
+            return;
+        }
+        if (projectile is not ICompensableProjectileInitializer publisher)
+            throw new NotSupportedException("Transactional fire requires a reversible initializer.");
+        publisher.Initialize(position, velocity, direction);
+        try { transaction.OnRollback(publisher.Withdraw); }
+        catch
+        {
+            publisher.Withdraw();
+            throw;
+        }
     }
 }

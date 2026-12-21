@@ -8,6 +8,8 @@ public sealed class ProjectileRegistry
 
     public ProjectileInitialState Get(Guid id) => _states[id];
 
+    internal void Withdraw(Guid id) => _states.TryRemove(id, out _);
+
     internal void Publish(Guid id, ProjectileInitialState state)
     {
         if (!_states.TryAdd(id, state)) throw new InvalidOperationException($"Projectile ID '{id}' is already published.");
