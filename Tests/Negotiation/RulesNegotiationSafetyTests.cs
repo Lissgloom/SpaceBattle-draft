@@ -27,6 +27,8 @@ public class RulesNegotiationSafetyTests
         var snapshot = manager.Current;
         var values = Rules().Values.ToDictionary();
         values["ProjectileDamage"] = default;
+        Assert.Contains("ProjectileDamage", Assert.Throws<ArgumentException>(() => new RuleSet(1, values)).Message);
+        values["ProjectileDamage"] = new RuleValue(RuleKind.Integer, 5, false, new BooleanRuleValueCodec());
         var broken = new RuleSet(1, values);
         Assert.False(validator.Validate(broken).IsValid);
         Assert.Throws<ArgumentException>(() => manager.UpdateSchema(broken));
@@ -56,7 +58,8 @@ public class RulesNegotiationSafetyTests
         {
             shared = Manager(5);
             Assert.Same(shared, Manager(5));
-            var invalid = new RuleSetBuilder().With("ProjectileDamage", default).Build(1);
+            Assert.Throws<ArgumentException>(() => new RuleSetBuilder().With("ProjectileDamage", default));
+            var invalid = new RuleSetBuilder().With("ProjectileDamage", RuleValue.OfBoolean(true)).Build(1);
             Assert.Throws<InvalidOperationException>(() => IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", invalid));
             game = Game(5);
             Assert.True(game.Agreement.ConfirmByParticipant("p", 1));

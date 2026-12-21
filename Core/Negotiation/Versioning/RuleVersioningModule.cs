@@ -25,8 +25,7 @@ public sealed class RuleVersioningModule : IRulesModule
                     existing = manager;
                 }
                 var requested = (RuleSet)args[0];
-                if (requested.Values.Values.Any(value => value.Codec is null) ||
-                    existing.Current.Schema.ToCanonicalText() != requested.ToCanonicalText())
+                if (existing.Current.Schema.ToCanonicalText() != requested.ToCanonicalText())
                     throw new InvalidOperationException("Different rules require Rules.Session.Create or a separate game Scope.");
                 return existing;
             },

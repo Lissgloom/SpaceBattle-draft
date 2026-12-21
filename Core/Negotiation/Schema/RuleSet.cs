@@ -21,6 +21,7 @@ public sealed class RuleSet
         foreach (var kv in values)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(kv.Key);
+            kv.Value.RequireCodec(kv.Key);
             sorted.Add(kv.Key, kv.Value);
         }
         Values = new ReadOnlyDictionary<string, RuleValue>(sorted);

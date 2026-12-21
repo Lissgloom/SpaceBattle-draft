@@ -12,6 +12,7 @@ public sealed class RuleSetBuilder
         if (string.IsNullOrWhiteSpace(key))
             throw new ArgumentException("Key must not be empty", nameof(key));
 
+        value.RequireCodec(key);
         _values[key] = value;
         return this;
     }
