@@ -28,7 +28,7 @@ public sealed class CommandDrivenGameSessionBuilder : IGameSessionBuilder
                     })).ToArray();
                     IoC.Resolve<ICommand>("GameBuilder.Commands.Macro", (object)stages).Execute();
                     result = new GameSessionResult(context);
-                    build.Publish();
+                    build.Publish(result.Repository, IoC.Resolve<ISessionEntityStore>("GameBuilder.Repository"));
                 })]).Execute();
             }), context.Scope).Execute();
             return result;

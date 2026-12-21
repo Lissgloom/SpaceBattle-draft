@@ -6,6 +6,35 @@ namespace SpaceBattle.Tests;
 
 public sealed class GameBuilderRollbackTests : IocFixture
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StoreMustMatchBothResultAndScope(bool reinitialize)
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var first = new InMemorySessionEntityStore();
+        var second = new InMemorySessionEntityStore();
+        var stores = new Queue<ISessionEntityStore>([first, second]);
+        Register("Game.Repository.Create", _ => stores.Dequeue());
+        Register("Game.Session.CreateCommandQueue", _ => new Mock<ICommandContainer>().Object);
+        Register("Game.Session.WrapReceiver", _ => new Mock<ICommandReceiver>().Object);
+        Register("ReplaceRegistration", _ => new ActionCommand(() => Register("GameBuilder.Repository", _ => second)));
+        var plan = new GameSessionBlueprint("session", [new("entity", new Dictionary<string, object>())],
+            new Dictionary<string, string[]>(), 10);
+        IGameSessionBuilder Default() => IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default");
+        var invalid = Default().AddStep(reinitialize ? "Game.Session.Build.InitStorage" : "ReplaceRegistration");
+        Assert.Throws<InvalidOperationException>(() => invalid.Build(plan));
+        Assert.Throws<KeyNotFoundException>(() => first.Retrieve("entity"));
+        Assert.Throws<KeyNotFoundException>(() => second.Retrieve("entity"));
+
+        Register("Game.Repository.Create", _ => first);
+        var result = Default().Build(plan);
+        Assert.Same(first, result.Repository);
+        new InSeparateScopeCommand(new ActionCommand(() =>
+            Assert.Same(result.Repository.Retrieve("entity"), IoC.Resolve<IGameItem>("GameBuilder.Entity.Get", "entity"))),
+            result.Scope).Execute();
+    }
+
     [Fact]
     public void ScopeStageFailureRestoresContextBeforeAnyStorePublication()
     {

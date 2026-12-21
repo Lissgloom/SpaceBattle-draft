@@ -12,7 +12,7 @@ public class BuilderBoundaryTests : IocFixture
         new GameSessionBlueprint("id", [], new Dictionary<string, string[]> { [key] = ["Move"] }, 10));
 
     [Fact]
-    public void RejectsNullComponentsAndDuplicateSteps()
+    public void RejectsNullComponents()
     {
         var empty = new Dictionary<string, string[]>();
         Assert.Throws<ArgumentNullException>(() => new GameSessionBlueprint("id", null!, empty, 10));
@@ -22,7 +22,42 @@ public class BuilderBoundaryTests : IocFixture
         Assert.Throws<ArgumentNullException>(() => new GameSessionBlueprint("id", [new("e", new Dictionary<string, object> { ["p"] = null! })], empty, 10));
         Assert.Throws<ArgumentNullException>(() => new GameSessionBlueprint("id", [], new Dictionary<string, string[]> { ["Specs.Move"] = null! }, 10));
         Assert.Throws<ArgumentNullException>(() => new GameSessionBlueprint("id", [], new Dictionary<string, string[]> { ["Specs.Move"] = [null!] }, 10));
-        Assert.Throws<ArgumentException>(() => new GameSessionBlueprint("id", [], new Dictionary<string, string[]> { ["Specs.Move"] = ["Move", "Move"] }, 10));
+    }
+
+    [Theory]
+    [InlineData("Move", "Move")]
+    [InlineData("Move", "Rotate", "Move")]
+    public void RepeatedLeavesExecuteInOrder(params string[] steps)
+    {
+        var plan = new GameSessionBlueprint("id", [], new Dictionary<string, string[]> { ["Specs.A"] = steps }, 10);
+        var calls = new List<string>();
+        foreach (var step in steps.Distinct())
+            IoC.Resolve<ICommand>("IoC.Register", step, _ => new ActionCommand(() => calls.Add(step))).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Specs.A", _ => plan.MacroSpecs["Specs.A"].ToArray()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.Macro", args => new MacroCommand((ICommand[])args[0])).Execute();
+        new CreateMacroCommandStrategy("Specs.A").Resolve(new GameItem()).Execute();
+        Assert.Equal(steps, calls);
+    }
+
+    [Fact]
+    public void CompletedAndExternalMacrosMayBeReferencedAgain()
+    {
+        var plan = new GameSessionBlueprint("id", [], new Dictionary<string, string[]>
+        {
+            ["Specs.A"] = ["Macro.B", "Macro.B"], ["Specs.B"] = ["Macro.External"]
+        }, 10);
+        Assert.Equal(2, plan.MacroSpecs["Specs.A"].Count);
+    }
+
+    [Theory]
+    [InlineData("Macro.A")]
+    [InlineData("Macro.B")]
+    public void RejectsRecursiveSpecs(string next)
+    {
+        Assert.Throws<ArgumentException>(() => new GameSessionBlueprint("id", [], new Dictionary<string, string[]>
+        {
+            ["Specs.A"] = [next], ["Specs.B"] = ["Macro.A"]
+        }, 10));
     }
 
     [Theory]

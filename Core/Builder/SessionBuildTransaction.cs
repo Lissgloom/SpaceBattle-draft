@@ -15,5 +15,10 @@ internal sealed class SessionBuildTransaction(ITransactionContext transaction) :
         _entities.AddRange(entities);
     }
 
-    public void Publish() => _store?.SaveBatch(_entities.AsReadOnly());
+    public void Publish(ISessionEntityStore result, ISessionEntityStore registered)
+    {
+        if (!ReferenceEquals(result, registered) || _store is not null && !ReferenceEquals(_store, result))
+            throw new InvalidOperationException("The session store changed before publication.");
+        _store?.SaveBatch(_entities.AsReadOnly());
+    }
 }

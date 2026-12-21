@@ -39,15 +39,28 @@ public sealed class GameSessionBlueprint
                 throw new ArgumentException("Macro specifications must use nonempty Specs.* keys.", nameof(MacroSpecs));
             ArgumentNullException.ThrowIfNull(steps);
             var copy = steps.ToArray();
-            var uniqueSteps = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var step in copy)
-            {
-                ArgumentException.ThrowIfNullOrWhiteSpace(step);
-                if (!uniqueSteps.Add(step)) throw new ArgumentException("Duplicate macro step.", nameof(MacroSpecs));
-            }
+            foreach (var step in copy) ArgumentException.ThrowIfNullOrWhiteSpace(step);
             specs.Add(key, Array.AsReadOnly(copy));
         }
+        ValidateCycles(specs);
         this.MacroSpecs = new System.Collections.ObjectModel.ReadOnlyDictionary<string, IReadOnlyList<string>>(specs);
+    }
+
+    private static void ValidateCycles(IReadOnlyDictionary<string, IReadOnlyList<string>> specs)
+    {
+        var path = new HashSet<string>(StringComparer.Ordinal);
+        var complete = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in specs.Keys) Visit(name);
+
+        void Visit(string key)
+        {
+            if (complete.Contains(key) || !specs.TryGetValue(key, out var steps)) return;
+            if (!path.Add(key)) throw new ArgumentException($"Recursive macro specification: {key}.");
+            foreach (var step in steps)
+                if (step.StartsWith("Macro.", StringComparison.Ordinal)) Visit("Specs." + step[6..]);
+            path.Remove(key);
+            complete.Add(key);
+        }
     }
 
     public string SessionId { get; }
