@@ -38,9 +38,16 @@ public sealed class CommandRegistrationDescriptor
         return args[0] switch
         {
             IReadOnlyGameItem item => item,
-            IDictionary<string, object> properties => new DictionaryItem(properties),
+            IDictionary<string, object> { IsReadOnly: false } properties => new DictionaryItem(properties),
+            IDictionary<string, object> properties => new ReadOnlyDictionaryItem(name => properties[name]),
+            IReadOnlyDictionary<string, object> properties => new ReadOnlyDictionaryItem(name => properties[name]),
             _ => throw new ArgumentException("Expected IReadOnlyGameItem or IDictionary<string, object>.", nameof(args))
         };
+    }
+
+    private sealed class ReadOnlyDictionaryItem(Func<string, object> read) : IReadOnlyGameItem
+    {
+        public object GetProperty(string name) => read(name);
     }
 
     private sealed class DictionaryItem(IDictionary<string, object> properties) : IGameItem
