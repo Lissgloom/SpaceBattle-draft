@@ -19,7 +19,7 @@ public sealed class ProxyBarrierScenarioTests
         state.Advance("game", 1);
         var wakes = 0;
         var effects = 0;
-        var barrier = new AgentResponseBarrier(1, ["AgentA"], TimeSpan.FromSeconds(1), clock, new Scope(),
+        var barrier = new AgentResponseBarrier("game", 1, ["AgentA"], TimeSpan.FromSeconds(1), clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         var target = new Moq.Mock<IAgentTurnCoordinator>();
         var error = new InvalidOperationException();
@@ -50,6 +50,24 @@ public sealed class ProxyBarrierScenarioTests
     }
 
     [Fact]
+    public async Task ForeignGameCannotReserveTheSameAgent()
+    {
+        var wakes = 0;
+        var barrier = new AgentResponseBarrier("alpha", 1, ["AgentA"], TimeSpan.FromSeconds(5), TimeProvider.System,
+            new Scope(), new ActionCommand(() => wakes++));
+        var target = new Moq.Mock<IAgentTurnCoordinator>();
+        target.Setup(x => x.Accept(Moq.It.IsAny<AgentActionMessage>())).Returns(true);
+        var coordinator = new BarrierTurnCoordinator(target.Object, barrier);
+        Assert.False(new TurnProxy("beta", "AgentA", coordinator).Play(1));
+        target.VerifyNoOtherCalls();
+        Assert.False(barrier.Completion.IsCompleted);
+        Assert.Equal(0, wakes);
+        Assert.True(new TurnProxy("alpha", "AgentA", coordinator).Play(1));
+        Assert.True(await barrier.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, wakes);
+    }
+
+    [Fact]
     public async Task SilentExpectedProxyTimesOutOnceAndItsLateReplyCannotPolluteNextTurn()
     {
         const string game = "game";
@@ -69,7 +87,7 @@ public sealed class ProxyBarrierScenarioTests
                 }));
         var agentA = Route("AgentA", 1);
         var agentB = Route("AgentB", 10);
-        AgentResponseBarrier Start(long turn) => new(turn, ["AgentA", "AgentB"], timeout, clock, new Scope(),
+        AgentResponseBarrier Start(long turn) => new(game, turn, ["AgentA", "AgentB"], timeout, clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
 
         var first = Start(generation);
@@ -120,7 +138,7 @@ public sealed class ProxyBarrierScenarioTests
     {
         var clock = new TurnClock();
         var wakes = 0;
-        var barrier = new AgentResponseBarrier(7, ["AgentA"], TimeSpan.FromSeconds(1), clock, new Scope(),
+        var barrier = new AgentResponseBarrier("game", 7, ["AgentA"], TimeSpan.FromSeconds(1), clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         var target = new Moq.Mock<IAgentTurnCoordinator>(Moq.MockBehavior.Strict);
         var error = new InvalidOperationException();
@@ -141,7 +159,7 @@ public sealed class ProxyBarrierScenarioTests
     {
         var clock = new TurnClock();
         var wakes = 0;
-        var barrier = new AgentResponseBarrier(7, ["AgentA", "AgentB"], TimeSpan.FromSeconds(1), clock, new Scope(),
+        var barrier = new AgentResponseBarrier("game", 7, ["AgentA", "AgentB"], TimeSpan.FromSeconds(1), clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         var target = new Moq.Mock<IAgentTurnCoordinator>(Moq.MockBehavior.Strict);
         var coordinator = new BarrierTurnCoordinator(target.Object, barrier);
@@ -167,7 +185,7 @@ public sealed class ProxyBarrierScenarioTests
         var watchdog = TimeSpan.FromSeconds(5);
         var clock = new TurnClock();
         var wakes = 0;
-        var barrier = new AgentResponseBarrier(generation, ["AgentA", "AgentB"], timeout, clock, new Scope(),
+        var barrier = new AgentResponseBarrier("game", generation, ["AgentA", "AgentB"], timeout, clock, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         Assert.True(barrier.Record(generation, "AgentA"));
         clock.Advance(timeout - TimeSpan.FromTicks(1));
@@ -216,7 +234,7 @@ public sealed class ProxyBarrierScenarioTests
             new InSeparateScopeCommand(new ActionCommand(() =>
                 IoC.Resolve<ICommand>("IoC.Register", "Game.Id", _ => game).Execute()), scope).Execute();
             scope.Freeze();
-            return new AgentResponseBarrier(1, ["agent"], timeout, timer, scope,
+            return new AgentResponseBarrier("game", 1, ["agent"], timeout, timer, scope,
                 new ActionCommand(() => observe(IoC.Resolve<string>("Game.Id"))));
         }
 

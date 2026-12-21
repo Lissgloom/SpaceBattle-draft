@@ -18,6 +18,7 @@ public sealed class BarrierTurnCoordinator : IDiagnosticAgentTurnCoordinator
     public MessageHandlingResult Handle(AgentActionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
+        if (!StringComparer.Ordinal.Equals(_barrier.GameId, message.GameId)) return MessageHandlingResult.RejectedByCoordinator;
         if (!_barrier.TryReserve(message.Generation, message.AgentId)) return MessageHandlingResult.RejectedByCoordinator;
         var accepted = false;
         try

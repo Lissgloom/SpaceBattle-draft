@@ -6,6 +6,33 @@ namespace SpaceBattle.Tests;
 
 public sealed class GenerationRoutingTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ActiveGenerationCannotAdvanceFromFactoryOrCommand(bool fromFactory)
+    {
+        var state = new GameGenerationState();
+        state.Advance("game", 1);
+        var receiver = new QueuedReceiver();
+        var effects = 0;
+        Router(state, receiver, _ =>
+        {
+            state.Advance("other", 2);
+            if (fromFactory) state.Advance("game", 2);
+            return new ActionCommand(() =>
+            {
+                if (!fromFactory) state.Advance("game", 2);
+                effects++;
+            });
+        }).Route(Message());
+
+        Assert.Throws<InvalidOperationException>(receiver.RunNext);
+        Assert.True(state.IsCurrent("game", 1));
+        Assert.True(state.IsCurrent("other", 2));
+        state.Advance("game", 2);
+        Assert.Equal(0, effects);
+    }
+
     [Fact]
     public async Task CompletionAndAdvanceSerializeWithInFlightWork()
     {

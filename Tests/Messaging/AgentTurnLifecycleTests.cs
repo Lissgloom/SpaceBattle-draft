@@ -9,7 +9,7 @@ public sealed class AgentTurnLifecycleTests
     [Fact]
     public async Task OnlyRoutedRepliesCompleteBarrierDuringReplay()
     {
-        var barrier = new AgentResponseBarrier(2, ["a", "b"], TimeSpan.FromSeconds(10), TimeProvider.System, new Scope(), new EmptyCommand());
+        var barrier = new AgentResponseBarrier("game", 2, ["a", "b"], TimeSpan.FromSeconds(10), TimeProvider.System, new Scope(), new EmptyCommand());
         var state = new GameGenerationState();
         state.Advance("game", 2);
         var destination = new BarrierTurnCoordinator(new AgentTurnCoordinator(state, new RecordingRouter([])), barrier);
@@ -28,7 +28,7 @@ public sealed class AgentTurnLifecycleTests
     public async Task AllExpectedAgentsWakeOnceDespiteDuplicateAndStaleReplies()
     {
         var wakes = 0;
-        var barrier = new AgentResponseBarrier(3, ["a", "b", "a"], TimeSpan.FromSeconds(10), TimeProvider.System, new Scope(),
+        var barrier = new AgentResponseBarrier("game", 3, ["a", "b", "a"], TimeSpan.FromSeconds(10), TimeProvider.System, new Scope(),
             new ActionCommand(() => Interlocked.Increment(ref wakes)));
         Assert.False(barrier.Record(2, "a"));
         Assert.False(barrier.Record(3, "unknown"));
@@ -45,7 +45,7 @@ public sealed class AgentTurnLifecycleTests
     public async Task TimeoutWakesOnceAndRejectsLateReply()
     {
         int wakes = 0;
-        var barrier = new AgentResponseBarrier(3, ["a"], TimeSpan.Zero, TimeProvider.System, new Scope(),
+        var barrier = new AgentResponseBarrier("game", 3, ["a"], TimeSpan.Zero, TimeProvider.System, new Scope(),
             new ActionCommand(() => wakes++));
         Assert.False(await barrier.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.False(barrier.Record(3, "a"));
@@ -55,9 +55,9 @@ public sealed class AgentTurnLifecycleTests
     [Fact]
     public async Task NoExpectedAgentsWakeWithoutWaitingAndSignalFailuresAreObservable()
     {
-        var empty = new AgentResponseBarrier(0, [], TimeSpan.FromSeconds(10), TimeProvider.System, new Scope(), new EmptyCommand());
+        var empty = new AgentResponseBarrier("game", 0, [], TimeSpan.FromSeconds(10), TimeProvider.System, new Scope(), new EmptyCommand());
         Assert.True(await empty.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
-        var broken = new AgentResponseBarrier(0, [], TimeSpan.Zero, TimeProvider.System, new Scope(),
+        var broken = new AgentResponseBarrier("game", 0, [], TimeSpan.Zero, TimeProvider.System, new Scope(),
             new ActionCommand(() => throw new InvalidOperationException()));
         await Assert.ThrowsAsync<InvalidOperationException>(() => broken.Completion);
     }
