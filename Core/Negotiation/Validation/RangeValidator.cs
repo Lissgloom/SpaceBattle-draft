@@ -17,7 +17,8 @@ public sealed class RangeValidator : IRuleValidator
         {
             if (!_catalog.TryFind(kv.Key, out var definition) || definition is null)
                 continue;
-            if (!definition.ValueCodec.IsNumeric || kv.Value.Kind != definition.Kind)
+            if (!definition.ValueCodec.IsNumeric || kv.Value.Kind != definition.Kind ||
+                kv.Value.Codec?.TypeId != definition.ValueCodec.TypeId)
                 continue;
 
             var number = kv.Value.Number;
@@ -31,9 +32,9 @@ public sealed class RangeValidator : IRuleValidator
                 errors.Add($"Rule '{kv.Key}' must be an integer");
 
             if (definition.Min is { } min && number < min)
-                errors.Add($"Rule '{kv.Key}' = {kv.Value} is below minimum {min}");
+                errors.Add($"Rule '{kv.Key}' = {number} is below minimum {min}");
             if (definition.Max is { } max && number > max)
-                errors.Add($"Rule '{kv.Key}' = {kv.Value} is above maximum {max}");
+                errors.Add($"Rule '{kv.Key}' = {number} is above maximum {max}");
         }
 
         return errors.Count == 0 ? ValidationResult.Valid : ValidationResult.Failed(errors);

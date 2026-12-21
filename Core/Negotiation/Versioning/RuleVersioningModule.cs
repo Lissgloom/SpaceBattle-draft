@@ -14,10 +14,22 @@ public sealed class RuleVersioningModule : IRulesModule
         }
         new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>
         {
-            ["Rules.Versioning.Manager"] = RuleModuleFactory.One((RuleSet schema) =>
+            ["Rules.Versioning.Manager"] = args =>
             {
-                lock (gate) return manager ??= new RuleVersionManager(schema, IoC.Resolve<IRuleValidator>("Rules.Validator"));
-            }),
+                RuleVersionManager existing;
+                lock (gate)
+                {
+                    if (args.Length == 0 && manager is not null) return manager;
+                    if (args is not [RuleSet initial]) throw new ArgumentException("Expected one rules snapshot.", nameof(args));
+                    if (manager is null) return manager = new RuleVersionManager(initial, IoC.Resolve<IRuleValidator>("Rules.Validator"));
+                    existing = manager;
+                }
+                var requested = (RuleSet)args[0];
+                if (requested.Values.Values.Any(value => value.Codec is null) ||
+                    existing.Current.Schema.ToCanonicalText() != requested.ToCanonicalText())
+                    throw new InvalidOperationException("Different rules require Rules.Session.Create or a separate game Scope.");
+                return existing;
+            },
             ["Rules.Versioning.StartAdmission"] = RuleModuleFactory.NoArguments(RequireManager),
             ["Rules.Versioning.Confirm"] = RuleModuleFactory.NoArguments(() => new ConfirmRulesCommand(new RuleConfirmationContext(RequireManager()))),
             ["Rules.Session.Create"] = args => args is [RuleSet schema, IEnumerable<string> participants]

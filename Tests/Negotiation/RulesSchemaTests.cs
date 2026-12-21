@@ -22,6 +22,33 @@ public class RulesSchemaTests
         return scope;
     }
 
+    private sealed class NamedSource(string key) : IRuleDefinitionSource
+    {
+        public IEnumerable<RuleDefinition> Definitions => [new RuleDefinition(key, RuleKind.Integer)];
+    }
+
+    [Theory]
+    [InlineData("SchemaVersion")]
+    [InlineData("#x")]
+    [InlineData("a=b")]
+    [InlineData(" X ")]
+    [InlineData("a\nb")]
+    [InlineData("a\rb")]
+    public void RejectsReservedAndUnparseableKeys(string key) =>
+        Assert.Throws<ArgumentException>(() => new RuleCatalog(1, [new NamedSource(key)]));
+
+    [Theory]
+    [InlineData("X")]
+    [InlineData("schemaVersion")]
+    public void CustomKeysRoundTrip(string key)
+    {
+        var catalog = new RuleCatalog(1, [new NamedSource(key)]);
+        var rules = new RuleTextParser(catalog).Parse(key + "=7").RuleSet!;
+        var adapter = new SpaceBattle.Lib.Negotiation.Adapters.RuleSetAdapter(rules);
+        Assert.Equal(7, Assert.IsType<RuleValue>(adapter.GetProperty(key)).Number);
+        Assert.Equal(1, adapter.GetProperty("SchemaVersion"));
+    }
+
     [Fact]
     public void Parse_ValidText_ReturnsTypedValues()
     {

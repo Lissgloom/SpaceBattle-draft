@@ -52,6 +52,7 @@ public sealed class MultiPartyRuleAgreement : IRuleAgreementSession
         ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
         lock (_gate)
         {
+            _manager.EnsureMutationAllowed();
             if (!_required.Contains(participantId)) throw new ArgumentException("Unknown participant.", nameof(participantId));
             if (_manager.Current.Version != expectedVersion) throw new InvalidOperationException("Stale rules confirmation.");
             if (_confirmed.Add(participantId) && _confirmed.Count == _required.Count) _manager.Confirm(expectedVersion);

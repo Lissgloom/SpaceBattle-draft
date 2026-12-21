@@ -29,7 +29,7 @@ namespace SpaceBattle.Tests.Negotiation
         }
 
         [Fact]
-        public void GetProperty_ReturnsNullForUnknownKey()
+        public void GetProperty_ThrowsKeyNotFoundExceptionForUnknownKey()
         {
             var schema = new RuleSetBuilder().Build(1);
             var adapter = new RuleSetAdapter(schema);

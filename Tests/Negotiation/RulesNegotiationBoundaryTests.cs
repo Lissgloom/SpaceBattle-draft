@@ -115,7 +115,7 @@ public class RulesNegotiationBoundaryTests
         Assert.Throws<ArgumentException>(() => IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager"));
         Assert.Throws<ArgumentException>(() => IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", "wrong"));
         var manager = IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", new RuleSetBuilder().Build(1));
-        Assert.Throws<ArgumentException>(() => IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager"));
+        Assert.Same(manager, IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager"));
         Assert.Same(manager, IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", manager.Current.Schema));
         Assert.Throws<ArgumentException>(() => IoC.Resolve<ICommand>("Rules.Versioning.Confirm", manager.Current.Schema));
         Assert.Throws<ArgumentException>(() => IoC.Resolve<IRuleStartAdmission>("Rules.Versioning.StartAdmission", 1));

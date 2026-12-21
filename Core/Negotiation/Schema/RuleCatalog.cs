@@ -32,6 +32,9 @@ public sealed class RuleCatalog : IRuleCatalog
             if (!codec.IsNumeric && (definition.Min.HasValue || definition.Max.HasValue)) throw new InvalidOperationException("Non-numeric bounds.");
             if (string.IsNullOrWhiteSpace(definition.Key))
                 throw new InvalidOperationException("Rule definition has an empty key.");
+            var key = definition.Key;
+            if (key == "SchemaVersion" || key != key.Trim() || key.StartsWith('#') || key.IndexOfAny(['=', '\r', '\n']) >= 0)
+                throw new ArgumentException($"Reserved or unparseable rule key '{key}'.", nameof(sources));
             if (!_byKey.TryAdd(definition.Key, definition))
                 throw new InvalidOperationException($"Duplicate rule definition '{definition.Key}'.");
         }

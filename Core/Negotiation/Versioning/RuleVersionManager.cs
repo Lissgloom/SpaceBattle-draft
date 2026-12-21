@@ -6,7 +6,7 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     private readonly IRuleValidator _validator;
     private readonly object _gate = new();
     private RuleVersion _currentVersion;
-    private bool _isActivating;
+    private bool _inCallback;
     public RuleVersionManager(RuleSet initialSchema, IRuleValidator validator)
     {
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
@@ -26,16 +26,16 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
         ArgumentNullException.ThrowIfNull(activate);
         lock (_gate)
         {
-            EnsureNotActivating();
+            EnsureMutationAllowed();
             var confirmed = RequireConfirmed(expectedVersion);
-            _isActivating = true;
+            _inCallback = true;
             try { activate(confirmed); }
-            finally { _isActivating = false; }
+            finally { _inCallback = false; }
         }
     }
-    private void EnsureNotActivating()
+    internal void EnsureMutationAllowed()
     {
-        if (_isActivating) throw new InvalidOperationException("Rules activation is already in progress.");
+        if (_inCallback) throw new InvalidOperationException("Cannot mutate rules during validation or activation.");
     }
     private void Validate(RuleSet schema)
     {
@@ -46,8 +46,10 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     {
         lock (_gate)
         {
-            EnsureNotActivating();
-            Validate(newSchema);
+            EnsureMutationAllowed();
+            _inCallback = true;
+            try { Validate(newSchema); }
+            finally { _inCallback = false; }
             _currentVersion = new RuleVersion(newSchema, checked(_currentVersion.Version + 1));
         }
     }
@@ -55,7 +57,7 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     {
         lock (_gate)
         {
-            EnsureNotActivating();
+            EnsureMutationAllowed();
             if (expectedVersion != _currentVersion.Version) throw new InvalidOperationException("Stale rules confirmation.");
             _currentVersion = new RuleVersion(_currentVersion.Schema, _currentVersion.Version, true);
         }

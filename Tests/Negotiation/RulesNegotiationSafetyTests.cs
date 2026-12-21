@@ -19,6 +19,63 @@ public class RulesNegotiationSafetyTests
         new StandardValidatorsSource().Create(new RuleCatalog(1, [new ProjectileRulesSource()])));
 
     [Fact]
+    public void DefaultDamageCannotInvalidateConfirmedSnapshot()
+    {
+        var validator = Validator();
+        var manager = new RuleVersionManager(Rules(), validator);
+        manager.Confirm(1);
+        var snapshot = manager.Current;
+        var values = Rules().Values.ToDictionary();
+        values["ProjectileDamage"] = default;
+        var broken = new RuleSet(1, values);
+        Assert.False(validator.Validate(broken).IsValid);
+        Assert.Throws<ArgumentException>(() => manager.UpdateSchema(broken));
+        Assert.Same(snapshot, manager.RequireConfirmed(1));
+    }
+
+    [Fact]
+    public void SharedRegistrationRejectsConflictingGameRules()
+    {
+        using var fixture = new IocFixture();
+        new RulesSchemaModule().Register();
+        new RulesValidationModule().Register();
+        new RuleVersioningModule().Register();
+        static RuleSet Damage(int damage) => new RuleSetBuilder()
+            .With("ProjectileDamage", RuleValue.OfInteger(damage))
+            .With("ProjectileSpeed", RuleValue.OfNumber(5))
+            .With("HasWeapon", RuleValue.OfBoolean(true)).Build(1);
+        static IRuleVersionManager Manager(int damage) => IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", Damage(damage));
+        static NegotiatedRuleSession Game(int damage) =>
+            IoC.Resolve<NegotiatedRuleSession>("Rules.Session.Create", Damage(damage), new[] { "p" });
+        var parent = IoC.Resolve<Scope>("Scopes.Current");
+        var first = new Scope(parent);
+        var second = new Scope(parent);
+        IRuleVersionManager shared = null!;
+        NegotiatedRuleSession game = null!;
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            shared = Manager(5);
+            Assert.Same(shared, Manager(5));
+            var invalid = new RuleSetBuilder().With("ProjectileDamage", default).Build(1);
+            Assert.Throws<InvalidOperationException>(() => IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager", invalid));
+            game = Game(5);
+            Assert.True(game.Agreement.ConfirmByParticipant("p", 1));
+        }), first).Execute();
+        new InSeparateScopeCommand(new ActionCommand(() =>
+        {
+            Assert.Contains("Rules.Session.Create", Assert.Throws<InvalidOperationException>(() => Manager(7)).Message);
+            Assert.Same(shared, IoC.Resolve<IRuleVersionManager>("Rules.Versioning.Manager"));
+            var other = Game(7);
+            Assert.False(other.Agreement.Current.IsConfirmed);
+            Assert.True(game.Agreement.Current.IsConfirmed);
+            Assert.Equal(7, other.Agreement.Current.Schema.Values["ProjectileDamage"].Number);
+            Assert.Equal(5, game.Agreement.Current.Schema.Values["ProjectileDamage"].Number);
+            new RuleVersioningModule().Register();
+            Assert.NotSame(shared, Manager(7));
+        }), second).Execute();
+    }
+
+    [Fact]
     public void ConfirmationIsBoundToVersionAndSnapshotsCannotBeChanged()
     {
         var manager = new RuleVersionManager(Rules(), Validator());
