@@ -35,8 +35,7 @@ public sealed class RangeValidator : IRuleValidator
                 continue;
             }
 
-            if (definition.Kind == RuleKind.Integer && kv.Value.IntegerNumber is null &&
-                (number != Math.Round(number) || number < long.MinValue || number >= 9223372036854775808d))
+            if (!definition.AcceptsNumber(kv.Value))
                 errors.Add($"Rule '{kv.Key}' must be an integer");
 
             if (definition.Min is { } min && Compare(kv.Value, min) < 0)

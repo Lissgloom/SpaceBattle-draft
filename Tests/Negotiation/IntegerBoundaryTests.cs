@@ -24,6 +24,21 @@ public sealed class IntegerBoundaryTests
         Assert.False(range.Validate(new RuleSetBuilder().With("TotalTicks", RuleValue.OfInteger(value)).Build(1)).IsValid);
     }
 
+    [Theory]
+    [InlineData(true, "integer", "9007199254740993")]
+    [InlineData(false, "number", "3.25")]
+    public void LegacyCodecPreservesPublicContract(bool integer, string type, string text)
+    {
+        var codec = new NumericRuleValueCodec(integer);
+        Assert.True(codec.IsNumeric);
+        Assert.Equal(type, codec.TypeId);
+        Assert.True(codec.TryParse(text, out var value, out var error), error);
+        Assert.Same(codec, value.Codec);
+        Assert.Equal(text, codec.Format(value));
+        Assert.False(codec.TryParse("invalid", out _, out _));
+        Assert.Equal("5", RuleValue.OfInteger(5d).ToString());
+    }
+
     [Fact]
     public void AdjacentIntegersHaveDistinctSnapshots()
     {
