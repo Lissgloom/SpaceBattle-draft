@@ -20,15 +20,18 @@ public sealed class CommandDrivenGameSessionBuilder : IGameSessionBuilder
                 new TransactionalMacroCommand([new BuildOperation(transaction =>
                 {
                     var build = new SessionBuildTransaction(transaction);
-                    var commands = _steps.Select(key => IoC.Resolve<ICommand>(key, context)).ToArray();
-                    var stages = commands.Select(command => new ActionCommand(() =>
+                    ISessionEntityBatchWriter writer = build;
+                    IoC.Resolve<ICommand>("IoC.Register", "GameBuilder.BatchWriter", _ => writer).Execute();
+                    try
                     {
-                        if (command is ITransactionalOperation operation) operation.Apply(build);
-                        else command.Execute();
-                    })).ToArray();
-                    IoC.Resolve<ICommand>("GameBuilder.Commands.Macro", (object)stages).Execute();
-                    result = new GameSessionResult(context);
-                    build.Publish(result.Repository, IoC.Resolve<ISessionEntityStore>("GameBuilder.Repository"));
+                        var commands = _steps.Select(key => IoC.Resolve<ICommand>(key, context)).ToArray();
+                        var stages = commands.Select(command => new ActionCommand(() =>
+                            TransactionCoordinator.Apply(command, build))).ToArray();
+                        IoC.Resolve<ICommand>("GameBuilder.Commands.Macro", (object)stages).Execute();
+                        result = new GameSessionResult(context);
+                        build.Publish(result.Repository, IoC.Resolve<ISessionEntityStore>("GameBuilder.Repository"));
+                    }
+                    finally { writer = new DirectSessionEntityBatchWriter(); }
                 })]).Execute();
             }), context.Scope).Execute();
             return result;

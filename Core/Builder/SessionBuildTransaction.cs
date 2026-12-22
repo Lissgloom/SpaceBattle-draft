@@ -1,6 +1,6 @@
 namespace SpaceBattle.Lib;
 
-internal sealed class SessionBuildTransaction(ITransactionContext transaction) : ITransactionContext
+internal sealed class SessionBuildTransaction(ITransactionContext transaction) : ITransactionContext, ISessionEntityBatchWriter
 {
     private ISessionEntityStore? _store;
     private readonly List<KeyValuePair<string, IGameItem>> _entities = [];

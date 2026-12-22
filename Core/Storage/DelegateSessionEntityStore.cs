@@ -34,30 +34,28 @@ public sealed class DelegateSessionEntityStore : ISessionEntityStore
         lock (_gate)
         {
             EnsureIdle();
-            var undo = new Stack<(string Id, IGameItem? Previous)>();
+            var undo = new Stack<Action>();
             _isSaving = true;
             try
             {
                 var batch = SessionEntityBatch.Validate(entities);
                 foreach (var (id, item) in batch)
                 {
-                    IGameItem? previous;
-                    try { previous = _retrieve(id); }
-                    catch (KeyNotFoundException) { previous = null; }
-                    undo.Push((id, previous));
+                    try
+                    {
+                        var previous = _retrieve(id);
+                        undo.Push(() => _save(id, previous));
+                    }
+                    catch (KeyNotFoundException) { undo.Push(() => _remove(id)); }
                     _save(id, item);
                 }
             }
             catch (Exception primary)
             {
                 var errors = new List<Exception> { primary };
-                while (undo.TryPop(out var entry))
+                while (undo.TryPop(out var compensate))
                 {
-                    try
-                    {
-                        if (entry.Previous is null) _remove(entry.Id);
-                        else _save(entry.Id, entry.Previous);
-                    }
+                    try { compensate(); }
                     catch (Exception rollback) { errors.Add(rollback); }
                 }
                 if (errors.Count > 1) throw new AggregateException(errors);

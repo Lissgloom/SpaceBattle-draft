@@ -13,6 +13,7 @@
 | `GameSessionBlueprint`, `GameSessionResult` | Вход и результат | Описывают параметры сборки и собранную сессию. |
 | `CommandDrivenGameSessionBuilder` | Координатор | Собирает и выполняет расширяемый план команд. |
 | `CreateSessionScopeBuildCommand`, `InitializeSessionStorageBuildCommand`, `PopulateSessionEntitiesBuildCommand` | Команды стадий | Создают контекст, настраивают хранилище и очередь, подготавливают объекты. |
+| `ISessionEntityBatchWriter`, `DirectSessionEntityBatchWriter` | Запись пакета | Вне сборки передают пакет сразу в SaveBatch. Во время сборки ключ GameBuilder.BatchWriter в дочернем Scope указывает на буфер сборки. |
 | `SessionBuildTransaction` | Буфер сборки | Собирает записи для одного хранилища и вызывает `SaveBatch`. |
 | `InMemorySessionEntityStore`, `DelegateSessionEntityStore` | Реализации хранилища | Публикуют пакет в памяти либо записывают его через внешние операции с компенсацией. |
 | `RegisterIoCDependencyGameSessionBuilderCommand` | Регистратор | Публикует фабрики плана и его стадий. |
@@ -31,6 +32,8 @@
 4. Для нескольких клиентов хост реализует `ISessionEntityStore.SaveBatch` через транзакцию самого хранилища. В контрактном тесте запись идёт в копию индекса. Читатели получают прежний снимок до единственной публикации ссылки. При ошибке копия отбрасывается без компенсации. Изменение плана и сторонние эффекты стадий координирует хост.
 
 Пока SaveBatch проверяет и записывает пакет или восстанавливает прежние значения, синхронный повторный вход через Retrieve, Save, Remove и SaveBatch того же адаптера вызывает InvalidOperationException до обращения к делегатам. Другие потоки ждут освобождения блокировки.
+
+Вложенные MacroCommand используют общий журнал сборки через TransactionCoordinator.Apply. Обёртка журнала не меняет способ записи пакета. При ошибке внешние действия компенсируются в обратном порядке, а подготовленные объекты не публикуются.
 
 ## 5. Проверка
 

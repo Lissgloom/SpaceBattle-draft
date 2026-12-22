@@ -6,6 +6,7 @@ public sealed class RegisterIoCDependencyGameSessionBuilderCommand : ICommand
     {
         new DependencyRegistrationCommand(new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal)
         {
+            ["GameBuilder.BatchWriter"] = Factory(() => new DirectSessionEntityBatchWriter()),
             ["GameBuilder.Commands.Macro"] = Factory((IEnumerable<ICommand> commands) => new MacroCommand(commands)),
             ["Game.Session.Context.Create"] = Factory((GameSessionBlueprint blueprint) => new GameSessionContext(blueprint)),
             ["Game.Repository.Create"] = Factory(() => new InMemorySessionEntityStore()),
