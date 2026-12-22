@@ -29,44 +29,28 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
                 var target = Target(args, "Fuel.Transaction.Burn");
                 var fuel = IoC.Resolve<IFuelBurnable>("Adapters.IFuelBurnable", target);
                 var command = IoC.Resolve<ICommand>("Commands.BurnFuel", target);
-                return new MoveWithFuelOperation(transaction =>
-                {
-                    var original = fuel.Fuel;
-                    transaction.OnRollback(() => { if (fuel.Fuel != original) fuel.Fuel = original; });
-                    TransactionCoordinator.Apply(command, transaction);
-                });
+                return FuelTargetPlan.For(target).Step(command, () => fuel.Fuel, value => fuel.Fuel = value);
             },
             ["Fuel.Transaction.Move"] = args =>
             {
                 var target = Target(args, "Fuel.Transaction.Move");
-                var moving = target is IGameItem item && HasScalarSpeed(item)
-                    ? new ScalarFuelMotion(item, () => IoC.Resolve<Vector>("Fuel.Velocity.FromScalar", item))
-                    : IoC.Resolve<IMoving>("Adapters.IMoving", target);
-                var command = IoC.Resolve<ICommand>("Commands.Move", moving is ScalarFuelMotion ? moving : target);
-                return new MoveWithFuelOperation(transaction =>
-                {
-                    var original = moving.Position;
-                    transaction.OnRollback(() => { if (!Equals(moving.Position, original)) moving.Position = original; });
-                    TransactionCoordinator.Apply(command, transaction);
-                });
+                var motion = FuelMotion.Bind(target);
+                var command = IoC.Resolve<ICommand>("Commands.Move", motion.Argument);
+                return FuelTargetPlan.For(target).Step(command, () => motion.Role.Position, value => motion.Role.Position = value);
             },
             ["Macro.MoveWithFuel"] = args =>
             {
                 var target = Target(args, "Macro.MoveWithFuel");
-                var staged = target as TransactionalGameItem;
-                if (target is IAtomicGameItem atomic) staged = new TransactionalGameItem(atomic);
-                var operations = IoC.Resolve<string[]>("Specs.MoveWithFuel")
-                    .Select(key => IoC.Resolve<ITransactionalOperation>(key, staged ?? target)).ToArray();
-                var plan = IoC.Resolve<ICommand>(RegisterIoCDependencyTransactionalMacroCommand.Key, (object)operations);
-                return staged is null ? plan : new StagedFuelMacroCommand(staged, plan, ReferenceEquals(staged, target));
+                return FuelTargetPlan.For(target).Build(target, CreatePlan);
             }
         }).Execute();
     }
 
-    private static bool HasScalarSpeed(IGameItem item)
+    private static ICommand CreatePlan(object target)
     {
-        try { item.GetProperty("Speed"); return true; }
-        catch (KeyNotFoundException) { return false; }
+        var operations = IoC.Resolve<string[]>("Specs.MoveWithFuel")
+            .Select(key => IoC.Resolve<ITransactionalOperation>(key, target)).ToArray();
+        return IoC.Resolve<ICommand>(RegisterIoCDependencyTransactionalMacroCommand.Key, (object)operations);
     }
 
     private static object Target(object[] args, string key) => args is [{ } target]
