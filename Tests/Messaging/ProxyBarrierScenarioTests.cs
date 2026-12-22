@@ -234,7 +234,7 @@ public sealed class ProxyBarrierScenarioTests
             new InSeparateScopeCommand(new ActionCommand(() =>
                 IoC.Resolve<ICommand>("IoC.Register", "Game.Id", _ => game).Execute()), scope).Execute();
             scope.Freeze();
-            return new AgentResponseBarrier("game", 1, ["agent"], timeout, timer, scope,
+            return new AgentResponseBarrier(game, 1, ["agent"], timeout, timer, scope,
                 new ActionCommand(() => observe(IoC.Resolve<string>("Game.Id"))));
         }
 
