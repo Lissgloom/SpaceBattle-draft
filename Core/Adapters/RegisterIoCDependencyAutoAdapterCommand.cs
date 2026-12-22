@@ -4,7 +4,7 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
 {
     private readonly System.Reflection.Assembly[] _assemblies;
     public RegisterIoCDependencyAutoAdapterCommand() : this( [typeof(ICommand).Assembly]) { }
-    private readonly AutoAdapterConflictPolicy _conflictPolicy;
+    private readonly IConflictPublicationPolicy _conflictPolicy;
     private readonly Func<Type, bool> _includeCommand;
 
     public RegisterIoCDependencyAutoAdapterCommand(IEnumerable<System.Reflection.Assembly> assemblies,
@@ -13,7 +13,14 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
     {
         ArgumentNullException.ThrowIfNull(assemblies);
         if (!Enum.IsDefined(conflictPolicy)) throw new ArgumentOutOfRangeException(nameof(conflictPolicy));
-        _conflictPolicy = conflictPolicy;
+        IReadOnlyDictionary<AutoAdapterConflictPolicy, IConflictPublicationPolicy> policies =
+            new Dictionary<AutoAdapterConflictPolicy, IConflictPublicationPolicy>
+            {
+                [AutoAdapterConflictPolicy.FailOnConflict] = new FailOnConflictPolicy(),
+                [AutoAdapterConflictPolicy.SkipExisting] = new SkipExistingPolicy(),
+                [AutoAdapterConflictPolicy.Overwrite] = new OverwritePolicy()
+            };
+        _conflictPolicy = policies[conflictPolicy];
         _includeCommand = includeCommand ?? (static _ => true);
         _assemblies = assemblies.Distinct().ToArray();
         foreach (var assembly in _assemblies)
@@ -53,15 +60,13 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
                 aliases.Add(descriptor.AdapterDependencyName, descriptor.QualifiedAdapterDependencyName);
             }
 
-            var command = _conflictPolicy == AutoAdapterConflictPolicy.SkipExisting
-                ? descriptor.CompileCommandFactoryStrategy(descriptor.AdapterDependencyName)
-                : descriptor.CompileCommandFactoryStrategy();
+            var command = _conflictPolicy.Compile(descriptor);
             Add(descriptor.QualifiedCommandDependencyName, command);
             Add(descriptor.CommandDependencyName, command);
             aliases.Add(descriptor.CommandDependencyName, descriptor.QualifiedCommandDependencyName);
         }
 
-        AutoAdapterScopePublication.Publish(plan, aliases, _conflictPolicy);
+        _conflictPolicy.Publish(plan, aliases);
 
         void Add(string key, Func<object[], object> strategy)
         {

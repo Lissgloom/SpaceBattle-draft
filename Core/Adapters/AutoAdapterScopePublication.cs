@@ -2,16 +2,33 @@ namespace SpaceBattle.Lib;
 
 public enum AutoAdapterConflictPolicy { FailOnConflict, SkipExisting, Overwrite }
 
-internal static class AutoAdapterScopePublication
+internal interface IConflictPublicationPolicy
 {
-    internal static void Publish(Dictionary<string, Func<object[], object>> plan, IReadOnlyDictionary<string, string> aliases, AutoAdapterConflictPolicy policy)
-    {
-        if (policy != AutoAdapterConflictPolicy.SkipExisting)
-        {
-            new DependencyRegistrationCommand(plan, rejectExisting: policy == AutoAdapterConflictPolicy.FailOnConflict).Execute();
-            return;
-        }
+    Func<object[], object> Compile(CommandRegistrationDescriptor descriptor) =>
+        descriptor.CompileCommandFactoryStrategy();
 
+    void Publish(Dictionary<string, Func<object[], object>> plan, IReadOnlyDictionary<string, string> aliases);
+}
+
+internal sealed class FailOnConflictPolicy : IConflictPublicationPolicy
+{
+    public void Publish(Dictionary<string, Func<object[], object>> plan, IReadOnlyDictionary<string, string> aliases) =>
+        new DependencyRegistrationCommand(plan, rejectExisting: true).Execute();
+}
+
+internal sealed class OverwritePolicy : IConflictPublicationPolicy
+{
+    public void Publish(Dictionary<string, Func<object[], object>> plan, IReadOnlyDictionary<string, string> aliases) =>
+        new DependencyRegistrationCommand(plan, rejectExisting: false).Execute();
+}
+
+internal sealed class SkipExistingPolicy : IConflictPublicationPolicy
+{
+    public Func<object[], object> Compile(CommandRegistrationDescriptor descriptor) =>
+        descriptor.CompileCommandFactoryStrategy(descriptor.AdapterDependencyName);
+
+    public void Publish(Dictionary<string, Func<object[], object>> plan, IReadOnlyDictionary<string, string> aliases)
+    {
         var scope = IoC.Resolve<Scope>("Scopes.Current");
         while (true)
         {
