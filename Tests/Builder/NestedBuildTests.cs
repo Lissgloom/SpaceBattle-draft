@@ -56,6 +56,41 @@ public sealed class NestedBuildTests : IocFixture
         }
     }
 
+    [Fact]
+    public void ExternalTransactionCannotPublishThroughDirectWriter()
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var old = new GameItem();
+        var data = new Dictionary<string, IGameItem> { ["old"] = old };
+        var writes = 0;
+        var store = new DelegateSessionEntityStore((id, item) => { writes++; data[id] = item; },
+            id => data.Remove(id), id => data[id]);
+        var blueprint = new GameSessionBlueprint("session", [new("entity", new Dictionary<string, object>())],
+            new Dictionary<string, string[]>(), 10);
+        var context = IoC.Resolve<IGameSessionContext>("Game.Session.Context.Create", blueprint);
+        context.Repository = store;
+        var stage = IoC.Resolve<ITransactionalOperation>("Game.Session.Build.PopulateEntities", context);
+        var failure = new Mock<ITransactionalOperation>();
+        failure.Setup(x => x.Apply(It.IsAny<ITransactionContext>())).Throws(new InvalidOperationException("last"));
+        Assert.Throws<InvalidOperationException>(() => new TransactionalMacroCommand([stage, failure.Object]).Execute());
+        Assert.Throws<KeyNotFoundException>(() => store.Retrieve("entity"));
+        Assert.Same(old, store.Retrieve("old"));
+        Assert.Equal(0, writes);
+        failure.Verify(x => x.Apply(It.IsAny<ITransactionContext>()), Times.Never);
+        ((ICommand)stage).Execute();
+        Assert.NotNull(store.Retrieve("entity"));
+        Assert.Equal(1, writes);
+
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Repository.Create", _ => store).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", _ => Mock.Of<ICommandContainer>()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.WrapReceiver", _ => Mock.Of<ICommandReceiver>()).Execute();
+        var first = store.Retrieve("entity");
+        IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default").Build(blueprint);
+        Assert.Equal(2, writes);
+        Assert.NotSame(first, store.Retrieve("entity"));
+        Assert.Same(old, store.Retrieve("old"));
+    }
+
     private sealed class Journal(ITransactionContext inner) : ITransactionContext
     {
         public void OnRollback(Action compensation) => inner.OnRollback(compensation);

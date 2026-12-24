@@ -22,7 +22,7 @@ public sealed class DelegateSessionEntityStore : ISessionEntityStore
 
     private void EnsureIdle()
     {
-        if (_isSaving) throw new InvalidOperationException("A batch is being saved.");
+        BuilderGuard.RejectState(_isSaving, "A batch is being saved.");
     }
 
     public void Save(string entityId, IGameItem entity) { lock (_gate) { EnsureIdle(); _save(entityId, entity); } }

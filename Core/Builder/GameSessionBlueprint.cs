@@ -19,7 +19,7 @@ public sealed class GameSessionBlueprint
             ArgumentNullException.ThrowIfNull(entity);
             ArgumentException.ThrowIfNullOrWhiteSpace(entity.EntityId);
             ArgumentNullException.ThrowIfNull(entity.Properties);
-            if (!ids.Add(entity.EntityId)) throw new InvalidOperationException("Duplicate entity ID.");
+            BuilderGuard.RejectState(!ids.Add(entity.EntityId), "Duplicate entity ID.");
             var properties = new Dictionary<string, object>(StringComparer.Ordinal);
             foreach (var (key, value) in entity.Properties)
             {
@@ -35,8 +35,8 @@ public sealed class GameSessionBlueprint
         foreach (var (key, steps) in MacroSpecs)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
-            if (!key.StartsWith("Specs.", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(key[6..]))
-                throw new ArgumentException("Macro specifications must use nonempty Specs.* keys.", nameof(MacroSpecs));
+            BuilderGuard.RejectArgument(!key.StartsWith("Specs.", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(key[6..]),
+                "Macro specifications must use nonempty Specs.* keys.", nameof(MacroSpecs));
             ArgumentNullException.ThrowIfNull(steps);
             var copy = steps.ToArray();
             foreach (var step in copy) ArgumentException.ThrowIfNullOrWhiteSpace(step);
@@ -55,7 +55,7 @@ public sealed class GameSessionBlueprint
         void Visit(string key)
         {
             if (complete.Contains(key) || !specs.TryGetValue(key, out var steps)) return;
-            if (!path.Add(key)) throw new ArgumentException($"Recursive macro specification: {key}.");
+            BuilderGuard.RejectArgument(!path.Add(key), $"Recursive macro specification: {key}.");
             foreach (var step in steps)
                 if (step.StartsWith("Macro.", StringComparison.Ordinal)) Visit("Specs." + step[6..]);
             path.Remove(key);

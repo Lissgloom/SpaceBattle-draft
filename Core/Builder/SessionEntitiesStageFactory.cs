@@ -8,6 +8,6 @@ public sealed class SessionEntitiesStageFactory : ISessionEntitiesBuildable
         var store = _context.Repository;
         var batch = _context.Blueprint.Entities.Select(entity => KeyValuePair.Create(entity.EntityId,
             IoC.Resolve<IGameItem>("Game.Items.Create", entity.Properties))).ToArray();
-        IoC.Resolve<ISessionEntityBatchWriter>("GameBuilder.BatchWriter").Stage(store, batch);
+        IoC.Resolve<ISessionEntityBatchWriter>("GameBuilder.BatchWriter").Stage(transaction, store, batch);
     }
 }

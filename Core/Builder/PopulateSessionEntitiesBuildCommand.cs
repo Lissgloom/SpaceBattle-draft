@@ -4,6 +4,13 @@ public sealed class PopulateSessionEntitiesBuildCommand : ICommand, ITransaction
 {
     private readonly ISessionEntitiesBuildable _target;
     public PopulateSessionEntitiesBuildCommand(ISessionEntitiesBuildable target) { ArgumentNullException.ThrowIfNull(target); _target = target; }
-    public void Execute() => new TransactionalMacroCommand([this]).Execute();
+    public void Execute()
+    {
+        SessionBuildTransaction standalone = null!;
+        TransactionCoordinator.Execute(
+            context => Apply(standalone = new SessionBuildTransaction(context)),
+            () => standalone.Publish());
+    }
+
     public void Apply(ITransactionContext transaction) => _target.PopulateEntities(transaction);
 }
