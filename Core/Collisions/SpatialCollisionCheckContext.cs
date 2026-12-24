@@ -25,7 +25,8 @@ public static class CollisionsBroadphaseRegistration
     {
         ["Collisions.SpatialGrid.Create"] = args =>
         {
-            if (args.Length is not (2 or 3)) throw new ArgumentException("Expected dimension, cell size and optionally search distance.", nameof(args));
+            CollisionGuard.RejectArgument(args.Length is not (2 or 3),
+                "Expected dimension, cell size and optionally search distance.", nameof(args));
             foreach (var arg in args) ArgumentNullException.ThrowIfNull(arg);
             return args.Length == 3
                 ? new SpatialGridIndex((int)args[0], (int)args[1], (int)args[2])
@@ -33,7 +34,8 @@ public static class CollisionsBroadphaseRegistration
         },
         ["Collisions.Broadphase.Check"] = args =>
         {
-            if (args.Length != 2) throw new ArgumentException("Expected a check context and candidate provider.", nameof(args));
+            CollisionGuard.RejectArgument(args.Length != 2,
+                "Expected a check context and candidate provider.", nameof(args));
             foreach (var arg in args) ArgumentNullException.ThrowIfNull(arg);
             return new CheckCollisionsCommand(new SpatialCollisionCheckContext((ICollisionCheckable)args[0], (ICollisionCandidateProvider)args[1]));
         }

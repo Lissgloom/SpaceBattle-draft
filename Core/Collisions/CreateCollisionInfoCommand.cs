@@ -22,7 +22,8 @@ public sealed class CreateCollisionInfoCommand : ICommand
             foreach (var point in firstPoints.Concat(secondPoints))
             {
                 ArgumentNullException.ThrowIfNull(point);
-                if (point.Dimension != state.Dimension) throw new ArgumentException("Point dimensions must match state.");
+                CollisionGuard.RejectArgument(point.Dimension != state.Dimension,
+                    "Point dimensions must match state.");
             }
             if (HasCollisionOnPath(firstPoints, secondPoints, state)) result.Add(state);
         }

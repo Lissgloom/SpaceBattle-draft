@@ -24,16 +24,13 @@ public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGrid
 
     public SpatialGridIndex(int dimension, int cellSize, int searchDistance)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dimension);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellSize);
-        ArgumentOutOfRangeException.ThrowIfNegative(searchDistance);
+        CollisionGuard.ValidateGrid(dimension, cellSize, searchDistance);
         _radius = ((long)searchDistance + cellSize - 1) / cellSize;
         var width = 2 * _radius + 1;
         long cells = 1;
         for (var axis = 0; axis < dimension; axis++)
         {
-            if (cells > MaxVisitedCells / width)
-                throw new ArgumentOutOfRangeException(nameof(searchDistance), "The neighborhood exceeds the cell budget.");
+            CollisionGuard.RequireCellBudget(cells, MaxVisitedCells / width, nameof(searchDistance));
             cells *= width;
         }
         _dimension = dimension;
@@ -95,7 +92,8 @@ public sealed class SpatialGridIndex : ICollisionCandidateProvider, ISpatialGrid
         ArgumentNullException.ThrowIfNull(item);
         var position = item.Position;
         ArgumentNullException.ThrowIfNull(position);
-        if (position.Dimension != _dimension) throw new ArgumentException("Position dimension does not match the grid.", nameof(item));
+        CollisionGuard.RejectArgument(position.Dimension != _dimension,
+            "Position dimension does not match the grid.", nameof(item));
         var coordinates = new long[_dimension];
         for (int i = 0; i < _dimension; i++)
         {

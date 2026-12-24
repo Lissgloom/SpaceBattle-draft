@@ -9,8 +9,8 @@ public sealed class CollisionState : IEquatable<CollisionState>
         ArgumentNullException.ThrowIfNull(position);
         ArgumentNullException.ThrowIfNull(velocity);
         _position = position.ToArray(); _velocity = velocity.ToArray();
-        if (_position.Length == 0 || _position.Length != _velocity.Length)
-            throw new ArgumentException("Expected equal nonzero dimensions.");
+        CollisionGuard.RejectArgument(_position.Length == 0 || _position.Length != _velocity.Length,
+            "Expected equal nonzero dimensions.");
     }
     public int Dimension => _position.Length;
     public long Position(int axis) => _position[axis];
