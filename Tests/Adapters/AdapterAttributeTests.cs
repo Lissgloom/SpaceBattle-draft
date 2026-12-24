@@ -29,6 +29,9 @@ public sealed class AdapterAttributeTests : IocFixture
     [Adapter(typeof(IMoving), "Missing", typeof(AdapterAttributeTests), nameof(ReadVelocity))]
     public interface IMissingProperty : IMoving;
 
+    [Adapter(typeof(IRotating), nameof(IRotating.Angle), typeof(AdapterAttributeTests), nameof(ReadVelocity))]
+    public interface IForeignProperty : IMoving;
+
     [Adapter(typeof(IMoving), nameof(IMoving.Velocity), typeof(AdapterAttributeTests), "Missing")]
     public interface IMissingMethod : IMoving;
 
@@ -40,6 +43,7 @@ public sealed class AdapterAttributeTests : IocFixture
 
     [Theory]
     [InlineData(typeof(IMissingProperty))]
+    [InlineData(typeof(IForeignProperty))]
     [InlineData(typeof(IMissingMethod))]
     [InlineData(typeof(IWrongReturn))]
     [InlineData(typeof(IDuplicateGetter))]

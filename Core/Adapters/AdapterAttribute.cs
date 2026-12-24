@@ -27,13 +27,14 @@ public sealed class AdapterAttribute(Type interfaceType, string propertyName, Ty
             if (method is null && types.SelectMany(type => type.GetProperties()).Any(p => p.CanWrite))
                 method = attribute.StrategyType.GetMethod(attribute.MethodName,
                     BindingFlags.Public | BindingFlags.Static | BindingFlags.ExactBinding, null, [typeof(IGameItem)], null);
-            if (method is null || method.ContainsGenericParameters || method.ReturnType != property.PropertyType)
-                throw new ArgumentException($"Invalid strategy '{attribute.MethodName}' for '{property.Name}'.");
+            AdapterGuard.RejectArgument(method is null || method.ContainsGenericParameters || method.ReturnType != property.PropertyType,
+                $"Invalid strategy '{attribute.MethodName}' for '{property.Name}'.");
 
             var item = Expression.Parameter(typeof(IReadOnlyGameItem));
             var call = Expression.Convert(Expression.Call(method, Expression.Convert(item, method.GetParameters()[0].ParameterType)), typeof(object));
-            if (!getters.TryAdd(getter, Expression.Lambda<Func<IReadOnlyGameItem, object?>>(call, item).Compile()))
-                throw new ArgumentException($"Multiple strategies for '{property.Name}'.");
+            var read = Expression.Lambda<Func<IReadOnlyGameItem, object?>>(call, item).Compile();
+            AdapterGuard.RejectArgument(!getters.TryAdd(getter, read),
+                $"Multiple strategies for '{property.Name}'.");
         }
         return getters.ToFrozenDictionary();
     }

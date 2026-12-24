@@ -33,7 +33,7 @@ public sealed class CommandRegistrationDescriptor
     public static IReadOnlyGameItem RequireItem(object[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (args.Length != 1) throw new ArgumentException("Expected exactly one IReadOnlyGameItem.", nameof(args));
+        AdapterGuard.RejectArgument(args.Length != 1, "Expected exactly one IReadOnlyGameItem.", nameof(args));
         ArgumentNullException.ThrowIfNull(args[0]);
         return args[0] switch
         {

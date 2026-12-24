@@ -43,6 +43,25 @@ public class AdapterBoundaryTests : IocFixture
         Assert.Throws<NotSupportedException>(() => probe.Call(typeof(IEvents).GetEvent(nameof(IEvents.Changed))!.AddMethod, [new Action(() => { })]));
     }
 
+    public interface IWriteOnly { int Value { set; } }
+    public interface IDerivedWriter : IWriteOnly;
+
+    [Fact]
+    public void InheritedSetterUsesTheItemBoundToEachProxy()
+    {
+        var factory = new DynamicAdapterFactory<IDerivedWriter>();
+        var first = new GameItem();
+        var second = new GameItem();
+        IoC.Resolve<ICommand>("IoC.Register", "Properties.Value.Set", args =>
+            new ActionCommand(() => ((IGameItem)args[0]).SetProperty("Value", args[1]))).Execute();
+        var a = factory.Create(first);
+        var b = factory.Create(second);
+        a.Value = 4;
+        b.Value = 7;
+        Assert.Equal(4, first.GetProperty("Value"));
+        Assert.Equal(7, second.GetProperty("Value"));
+    }
+
     public interface IInheritedEvent : IEvents;
     public interface IIndexer { int this[int index] { get; } }
     public interface IRefProperty { ref int Value { get; } }

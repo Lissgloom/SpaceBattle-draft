@@ -50,8 +50,7 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
         foreach (var descriptor in descriptors)
         {
             ArgumentNullException.ThrowIfNull(descriptor);
-            if (!AdapterInterfaceContract.IsSupported(descriptor.InterfaceType))
-                throw new NotSupportedException($"Interface '{descriptor.InterfaceType.FullName}' must expose only supported properties.");
+            AdapterGuard.RequireSupported(descriptor.InterfaceType);
             if (interfaces.Add(descriptor.InterfaceType))
             {
                 var adapter = descriptor.CompileAdapterFactoryStrategy();
@@ -70,8 +69,8 @@ public sealed class RegisterIoCDependencyAutoAdapterCommand : ICommand
 
         void Add(string key, Func<object[], object> strategy)
         {
-            if (!plan.TryAdd(key, strategy))
-                throw new InvalidOperationException($"Auto-registration key '{key}' is ambiguous.");
+            AdapterGuard.RejectState(!plan.TryAdd(key, strategy),
+                $"Auto-registration key '{key}' is ambiguous.");
         }
     }
 }
