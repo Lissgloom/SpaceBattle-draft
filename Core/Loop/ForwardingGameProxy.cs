@@ -14,6 +14,7 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
     private readonly int _capacity;
     private readonly object _gate = new();
     private readonly TaskCompletionSource<IReadOnlyList<ICommand>> _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly IReadOnlyDictionary<ForwardingResult, Func<RetrySignal, bool>> _reactions;
     private RetrySignal? _retry;
 
     public ForwardingGameProxy(IForwardingRoute destination, int capacity)
@@ -22,6 +23,12 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         _destination = destination;
         _capacity = capacity;
+        _reactions = new Dictionary<ForwardingResult, Func<RetrySignal, bool>>
+        {
+            [ForwardingResult.Accepted] = Accept,
+            [ForwardingResult.Full] = WaitForRetry,
+            [ForwardingResult.Closed] = Close
+        };
     }
 
     public Task<IReadOnlyList<ICommand>> Closed => _closed.Task;
@@ -31,8 +38,8 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
         ArgumentNullException.ThrowIfNull(command);
         lock (_gate)
         {
-            if (Closed.IsCompleted) throw new InvalidOperationException("The forwarding route is closed.");
-            if (_pending.Count == _capacity) throw new InvalidOperationException("The forwarding queue is full.");
+            LoopGuard.RejectIf(Closed.IsCompleted, "The forwarding route is closed.");
+            LoopGuard.RejectIf(_pending.Count == _capacity, "The forwarding queue is full.");
             _pending.Enqueue(command);
         }
     }
@@ -43,7 +50,8 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
 
     private void ForwardPending(RetrySignal? ready)
     {
-        while (true)
+        var keepForwarding = true;
+        while (keepForwarding)
         {
             ICommand head;
             RetrySignal attempt;
@@ -71,28 +79,33 @@ public sealed class ForwardingGameProxy : ICommand, ICommandReceiver
 
             lock (_gate)
             {
-                if (result == ForwardingResult.Full && !attempt.Signaled)
-                {
-                    attempt.Waiting = true;
-                    return;
-                }
                 _retry = null;
-                switch (result)
-                {
-                    case ForwardingResult.Accepted:
-                        _pending.Dequeue();
-                        break;
-                    case ForwardingResult.Full:
-                        break;
-                    case ForwardingResult.Closed:
-                        _closed.SetResult(Array.AsReadOnly(_pending.ToArray()));
-                        _pending.Clear();
-                        return;
-                    default:
-                        throw new InvalidOperationException("Unknown forwarding result.");
-                }
+                var react = _reactions.GetValueOrDefault(result)
+                    ?? throw new InvalidOperationException("Unknown forwarding result.");
+                keepForwarding = react(attempt);
             }
         }
+    }
+
+    private bool Accept(RetrySignal attempt)
+    {
+        _pending.Dequeue();
+        return true;
+    }
+
+    private bool WaitForRetry(RetrySignal attempt)
+    {
+        if (attempt.Signaled) return true;
+        attempt.Waiting = true;
+        _retry = attempt;
+        return false;
+    }
+
+    private bool Close(RetrySignal attempt)
+    {
+        _closed.SetResult(Array.AsReadOnly(_pending.ToArray()));
+        _pending.Clear();
+        return false;
     }
 
     private sealed class RetrySignal

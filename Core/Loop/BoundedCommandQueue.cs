@@ -21,8 +21,8 @@ public sealed class BoundedCommandQueue : ICommandContainer, ICommandReceiver, I
         ArgumentNullException.ThrowIfNull(command);
         lock (_gate)
         {
-            if (_closed) throw new InvalidOperationException("The command queue is closed.");
-            if (_queue.Count == _capacity) throw new InvalidOperationException("The command queue is full.");
+            LoopGuard.RejectIf(_closed, "The command queue is closed.");
+            LoopGuard.RejectIf(_queue.Count == _capacity, "The command queue is full.");
             _queue.Enqueue(command);
             Monitor.Pulse(_gate);
         }

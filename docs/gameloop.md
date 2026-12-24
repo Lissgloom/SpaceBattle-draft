@@ -31,6 +31,10 @@
 
 5. Планировщик проверяет квант времени строго между командами. Долгий `Execute` удерживает рабочий поток до завершения, поэтому гарантии задержки зависят от ограничения времени выполнения самих команд. В [SliceYieldsToReadyGameAcrossIntBoundary](../Tests/Loop/GameSchedulerTests.cs) виртуальные часы `TimeProvider` продвигаются внутри команды. После её завершения квант получает другая готовая игра.
 
+Фабрика обработчика и его `Execute` входят в область игры независимо. Даже если фабрика выбрала другую игру, обработчик и следующая команда получают исходную область. Это проверяет [тест планировщика](../Tests/Loop/GameSchedulerTests.cs).
+
+Таблицы реакций на `Accepted`, `Full` и `Closed` работают под прежними блокировками. Если сигнал готовности пришёл до возврата `Full`, прокси сразу повторяет попытку с той же головой очереди.
+
 ## 5. Проверка
 
 Запустите `dotnet build SpaceBattle.sln --configuration Release -warnaserror`, затем `dotnet test ./Tests/SpaceBattle.Tests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory ./coverage` и `python .github/scripts/check-coverage.py ./coverage`.

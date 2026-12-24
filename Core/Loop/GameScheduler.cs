@@ -6,6 +6,7 @@ public sealed class GameScheduler
     private readonly LinkedList<Action> _ready = new();
     private readonly Dictionary<ScheduledGame, List<Action>> _forwardingWaiters = new();
     private readonly HashSet<Scope> _scopes = new();
+    private readonly IReadOnlyDictionary<ForwardingResult, Action<ScheduledGame, Action>> _forwardingActions;
     private readonly TimeProvider _clock;
     private readonly TimeSpan _quantum;
     private readonly int _commandLimit;
@@ -26,6 +27,12 @@ public sealed class GameScheduler
         _quantum = quantum;
         _commandLimit = commandLimit;
         _onError = onError;
+        _forwardingActions = new Dictionary<ForwardingResult, Action<ScheduledGame, Action>>
+        {
+            [ForwardingResult.Accepted] = (game, _) => Offer(game),
+            [ForwardingResult.Full] = WaitForSpace,
+            [ForwardingResult.Closed] = (_, _) => { }
+        };
 
         var workers = new Task[workerCount];
         for (int i = 0; i < workers.Length; i++)
@@ -42,7 +49,7 @@ public sealed class GameScheduler
         lock (_gate)
         {
             EnsureAccepting();
-            if (!_scopes.Add(scope)) throw new InvalidOperationException("The scope already belongs to a scheduled game.");
+            LoopGuard.RejectIf(!_scopes.Add(scope), "The scope already belongs to a scheduled game.");
             return game;
         }
     }
@@ -90,7 +97,7 @@ public sealed class GameScheduler
 
     private void EnsureAccepting()
     {
-        if (_stopping) throw new InvalidOperationException("The scheduler is stopping.");
+        LoopGuard.RejectIf(_stopping, "The scheduler is stopping.");
     }
 
     private void Offer(ScheduledGame game)
@@ -105,6 +112,13 @@ public sealed class GameScheduler
     {
         foreach (var retry in retries) _ready.AddLast(retry);
         Monitor.PulseAll(_gate);
+    }
+
+    private void WaitForSpace(ScheduledGame game, Action retry)
+    {
+        if (!_forwardingWaiters.TryGetValue(game, out var retries))
+            _forwardingWaiters.Add(game, retries = new List<Action>());
+        retries.Add(retry);
     }
 
     private void NotifyForwarders(ScheduledGame game)
@@ -182,7 +196,13 @@ public sealed class GameScheduler
             try { new InSeparateScopeCommand(command, game.Scope).Execute(); }
             catch (Exception error)
             {
-                try { new InSeparateScopeCommand(new ActionCommand(() => _onError(command, error).Execute()), game.Scope).Execute(); }
+                try
+                {
+                    ICommand handler = null!;
+                    var create = new ActionCommand(() => handler = _onError(command, error));
+                    new InSeparateScopeCommand(create, game.Scope).Execute();
+                    new InSeparateScopeCommand(handler, game.Scope).Execute();
+                }
                 catch (Exception handlerError) { _failures.Enqueue(new AggregateException(error, handlerError)); }
             }
         }
@@ -231,13 +251,7 @@ public sealed class GameScheduler
             {
                 if (_owner._stopping) return ForwardingResult.Closed;
                 var result = Mailbox.TryPushForwarded(command);
-                if (result == ForwardingResult.Accepted) _owner.Offer(this);
-                if (result == ForwardingResult.Full)
-                {
-                    if (!_owner._forwardingWaiters.TryGetValue(this, out var retries))
-                        _owner._forwardingWaiters.Add(this, retries = new List<Action>());
-                    retries.Add(retryWhenReady);
-                }
+                _owner._forwardingActions[result](this, retryWhenReady);
                 return result;
             }
         }

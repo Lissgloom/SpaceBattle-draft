@@ -172,6 +172,37 @@ public sealed class GameSchedulerTests
         Assert.True(ran);
     }
 
+    [Fact]
+    public async Task HandlerFactoryCannotRedirectExecutionToAnotherGame()
+    {
+        var a = new Scope();
+        var b = new Scope();
+        var seen = new List<Scope>();
+        void RecordScope() => seen.Add(IoC.Resolve<Scope>("Scopes.Current"));
+        var scheduler = new GameScheduler(1, 2, TimeSpan.FromMinutes(1), TimeProvider.System, (_, _) =>
+        {
+            RecordScope();
+            IoC.Resolve<ICommand>("Scopes.Current.Set", b).Execute();
+            return new ActionCommand(RecordScope);
+        });
+        try
+        {
+            var game = scheduler.AddGame(a, 2);
+            scheduler.AddGame(b, 1);
+            game.Pause();
+            game.Receive(new ActionCommand(() => throw new InvalidOperationException()));
+            game.Receive(new ActionCommand(RecordScope));
+        }
+        finally
+        {
+            scheduler.SoftStop();
+            await scheduler.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        Assert.Equal(3, seen.Count);
+        Assert.NotSame(b, seen[1]);
+        Assert.All(seen, scope => Assert.Same(a, scope));
+    }
+
     private static ICommand Rethrow(ICommand _, Exception error) => new ActionCommand(() => throw error);
 
     private sealed class TestClock : TimeProvider
