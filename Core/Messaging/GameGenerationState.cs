@@ -15,9 +15,9 @@ public sealed class GameGenerationState : IGenerationValidator
         var game = _games.GetOrAdd(gameId, static _ => new GameGeneration());
         lock (game)
         {
-            if (game.Completed) throw new InvalidOperationException("The game has completed.");
-            if (game.Active != 0) throw new InvalidOperationException("Cannot advance during an active turn.");
-            if (generation <= game.Current) throw new InvalidOperationException("Generation must increase.");
+            MessagingGuard.EnsureState(!game.Completed, "The game has completed.");
+            MessagingGuard.EnsureState(game.Active == 0, "Cannot advance during an active turn.");
+            MessagingGuard.EnsureState(generation > game.Current, "Generation must increase.");
             game.Current = generation;
         }
     }

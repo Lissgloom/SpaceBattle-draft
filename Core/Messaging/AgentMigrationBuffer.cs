@@ -3,29 +3,22 @@ namespace SpaceBattle.Lib;
 public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
 {
     private readonly object _gate = new();
-    private readonly Queue<AgentActionMessage> _pending = new();
     private readonly int _capacity;
-    private IAgentTurnCoordinator _destination;
-    private bool _migrating;
-    private bool _closed;
-    private TimeProvider? _clock;
-    private long _started;
-    private TimeSpan _window;
+    private IState _state;
+    private Buffering? _migration;
+    private bool _isCompleting;
 
     public AgentMigrationBuffer(IAgentTurnCoordinator destination, int capacity)
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        _destination = destination;
+        _state = new Forwarding(destination);
         _capacity = capacity;
     }
 
     public void BeginMigration()
     {
-        lock (_gate)
-        {
-            Begin();
-        }
+        lock (_gate) Begin(new Buffering(_capacity, destination => new Forwarding(destination)));
     }
 
     public void BeginMigration(TimeSpan ttl, TimeProvider clock)
@@ -36,34 +29,22 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
         lock (_gate)
         {
             var started = clock.GetTimestamp();
-            Begin();
-            _clock = clock;
-            _started = started;
-            _window = window;
+            Begin(new Buffering(_capacity, _ => new Closed(), () => clock.GetElapsedTime(started) < window));
         }
     }
 
-    private void Begin()
+    private void Begin(Buffering migration)
     {
-        if (_migrating || _closed) throw new InvalidOperationException("The route is migrating or closed.");
-        _migrating = true;
+        MessagingGuard.EnsureState(_state is Forwarding, "The route is migrating or closed.");
+        _state = _migration = migration;
     }
-
-    private bool WindowIsOpen() => _clock is not null && _clock.GetElapsedTime(_started) < _window;
 
     public bool Accept(AgentActionMessage message) => Handle(message) == MessageHandlingResult.Accepted;
 
     public MessageHandlingResult Handle(AgentActionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        lock (_gate)
-        {
-            if (_closed || (_clock is not null && !WindowIsOpen())) return MessageHandlingResult.RejectedQuarantineClosed;
-            if (!_migrating) return _destination.Handle(message);
-            if (_pending.Count == _capacity) return MessageHandlingResult.RejectedBufferFull;
-            _pending.Enqueue(message.Snapshot());
-            return MessageHandlingResult.Accepted;
-        }
+        lock (_gate) return _state.Handle(message);
     }
 
     public int CompleteMigration(IAgentTurnCoordinator destination)
@@ -71,21 +52,67 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
         ArgumentNullException.ThrowIfNull(destination);
         lock (_gate)
         {
-            if (!_migrating) throw new InvalidOperationException("No migration is in progress.");
-            if (WindowIsOpen()) throw new InvalidOperationException("The quarantine window is still open.");
-            _closed = true;
+            MessagingGuard.EnsureState(!_isCompleting, "Migration replay is already in progress.");
+            var migration = _migration ?? throw new InvalidOperationException("No migration is in progress.");
+            _isCompleting = true;
+            try
+            {
+                migration.RequireReady();
+                _state = new Closed();
+                var accepted = migration.Replay(destination);
+                _state = migration.Finish(destination);
+                _migration = null;
+                return accepted;
+            }
+            finally { _isCompleting = false; }
+        }
+    }
+
+    private interface IState
+    {
+        MessageHandlingResult Handle(AgentActionMessage message);
+    }
+
+    private sealed class Forwarding(IAgentTurnCoordinator destination) : IState
+    {
+        public MessageHandlingResult Handle(AgentActionMessage message) => destination.Handle(message);
+    }
+
+    private sealed class Closed : IState
+    {
+        public MessageHandlingResult Handle(AgentActionMessage message) => MessageHandlingResult.RejectedQuarantineClosed;
+    }
+
+    private sealed class Buffering(int capacity, Func<IAgentTurnCoordinator, IState> finish,
+        Func<bool>? windowIsOpen = null) : IState
+    {
+        private readonly Queue<AgentActionMessage> _pending = new();
+
+        public MessageHandlingResult Handle(AgentActionMessage message)
+        {
+            if (windowIsOpen?.Invoke() == false) return MessageHandlingResult.RejectedQuarantineClosed;
+            if (_pending.Count == capacity) return MessageHandlingResult.RejectedBufferFull;
+            _pending.Enqueue(message.Snapshot());
+            return MessageHandlingResult.Accepted;
+        }
+
+        public void RequireReady() =>
+            MessagingGuard.EnsureState(windowIsOpen?.Invoke() != true, "The quarantine window is still open.");
+
+        public IState Finish(IAgentTurnCoordinator destination) => finish(destination);
+
+        public int Replay(IAgentTurnCoordinator destination)
+        {
             int accepted = 0;
             while (_pending.TryPeek(out var message))
             {
                 var result = destination.Handle(message);
                 if (result == MessageHandlingResult.Accepted) accepted++;
-                if (result is MessageHandlingResult.RejectedBufferFull or MessageHandlingResult.RejectedQuarantineClosed)
+                if (result is MessageHandlingResult.RejectedBufferFull or MessageHandlingResult.RejectedQuarantineClosed ||
+                    result == MessageHandlingResult.RejectedByCoordinator && destination is not IDiagnosticAgentTurnCoordinator)
                     throw new InvalidOperationException($"Replay could not reach its destination: {result}.");
                 _pending.Dequeue();
             }
-            _destination = destination;
-            _migrating = false;
-            _closed = _clock is not null;
             return accepted;
         }
     }

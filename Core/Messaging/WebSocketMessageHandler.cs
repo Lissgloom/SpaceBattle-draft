@@ -16,7 +16,7 @@ public sealed class WebSocketMessageHandler
         await _receiveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_context.MaximumMessageBytes <= 0) throw new ArgumentOutOfRangeException("MaximumMessageBytes");
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_context.MaximumMessageBytes, "MaximumMessageBytes");
             var buffer = new byte[Math.Min(4096, _context.MaximumMessageBytes)];
             while (_context.Socket.State == System.Net.WebSockets.WebSocketState.Open)
             {
@@ -26,14 +26,15 @@ public sealed class WebSocketMessageHandler
                 {
                     frame = await _context.Socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken).ConfigureAwait(false);
                     if (frame.MessageType == System.Net.WebSockets.WebSocketMessageType.Close) { if (_context.Socket.State == System.Net.WebSockets.WebSocketState.CloseReceived) await _context.Socket.CloseOutputAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "Closed", cancellationToken).ConfigureAwait(false); _context.Disconnected(null); return; }
-                    if (frame.MessageType != System.Net.WebSockets.WebSocketMessageType.Text) throw new System.IO.InvalidDataException("Only JSON text messages are allowed.");
-                    if (payload.Length + frame.Count > _context.MaximumMessageBytes) throw new System.IO.InvalidDataException("Message too large.");
+                    MessagingGuard.RejectPayload(frame.MessageType != System.Net.WebSockets.WebSocketMessageType.Text,
+                        "Only JSON text messages are allowed.");
+                    MessagingGuard.RejectPayload(payload.Length + frame.Count > _context.MaximumMessageBytes, "Message too large.");
                     payload.Write(buffer, 0, frame.Count);
                 } while (!frame.EndOfMessage);
                 var message = _context.Serializer.Deserialize<AgentActionMessage>(payload.ToArray());
-                if (string.IsNullOrWhiteSpace(message.GameId) || string.IsNullOrWhiteSpace(message.AgentId) ||
-                    message.Generation < 0 || string.IsNullOrWhiteSpace(message.CommandKey) || message.Arguments is null)
-                    throw new InvalidDataException("Required action fields are missing or invalid.");
+                MessagingGuard.RejectPayload(string.IsNullOrWhiteSpace(message.GameId) || string.IsNullOrWhiteSpace(message.AgentId) ||
+                    message.Generation < 0 || string.IsNullOrWhiteSpace(message.CommandKey) || message.Arguments is null,
+                    "Required action fields are missing or invalid.");
                 var result = _context.Coordinator.Handle(message);
                 Report(result);
             }

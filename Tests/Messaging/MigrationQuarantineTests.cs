@@ -40,6 +40,72 @@ public sealed class MigrationQuarantineTests
         Assert.Throws<InvalidOperationException>(() => handoff.CompleteMigration());
     }
 
+    [Fact]
+    public void NestedCompletionCannotReplayHeadTwice()
+    {
+        var delivered = new List<string>();
+        Exception? nested = null;
+        AgentMigrationBuffer buffer = null!;
+        IAgentTurnCoordinator receiver = null!;
+        receiver = new Recipient(message =>
+        {
+            delivered.Add(message.AgentId);
+            if (delivered.Count == 1)
+                nested = Record.Exception(() => buffer.CompleteMigration(receiver));
+            return true;
+        });
+        buffer = Prepare(receiver);
+        var count = 0;
+        var outer = Record.Exception(() => count = buffer.CompleteMigration(receiver));
+        Assert.True(outer is null, $"{string.Join(", ", delivered)}: {outer?.Message}");
+        Assert.IsType<InvalidOperationException>(nested);
+        Assert.Equal(2, count);
+        Assert.Equal(["A", "B"], delivered);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RetryBeginsAtUnacceptedMessage(bool throws)
+    {
+        var delivered = new List<string>();
+        var attempts = new List<string>();
+        var reject = true;
+        var receiver = new Recipient(message =>
+        {
+            attempts.Add(message.AgentId);
+            if (reject && message.AgentId == "B")
+            {
+                if (throws) throw new InvalidOperationException("Unavailable");
+                return false;
+            }
+            delivered.Add(message.AgentId);
+            return true;
+        });
+        var buffer = Prepare(receiver);
+        Assert.Throws<InvalidOperationException>(() => buffer.CompleteMigration(receiver));
+        Assert.Equal(["A"], delivered);
+        Assert.False(buffer.Accept(Packet(3)));
+        reject = false;
+        Assert.Equal(1, buffer.CompleteMigration(receiver));
+        Assert.Equal(["A", "B"], delivered);
+        Assert.Equal(["A", "B", "B"], attempts);
+    }
+
+    private static AgentMigrationBuffer Prepare(IAgentTurnCoordinator receiver)
+    {
+        var buffer = new AgentMigrationBuffer(receiver, 2);
+        buffer.BeginMigration();
+        Assert.True(buffer.Accept(Packet(1) with { AgentId = "A" }));
+        Assert.True(buffer.Accept(Packet(2) with { AgentId = "B" }));
+        return buffer;
+    }
+
+    private sealed class Recipient(Func<AgentActionMessage, bool> accept) : IAgentTurnCoordinator
+    {
+        public bool Accept(AgentActionMessage message) => accept(message);
+    }
+
     private sealed class RecordingRouter(Action<AgentActionMessage> route) : IAgentActionRouter
     {
         public void Route(AgentActionMessage message) => route(message);
