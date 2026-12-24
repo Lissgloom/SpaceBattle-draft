@@ -112,6 +112,109 @@ public class FuelMovementContractTests : IocFixture
         Assert.Equal(new Point(4, 5), raw.GetProperty("Position"));
     }
 
+    [Theory]
+    [InlineData("Fuel.Transaction.Burn")]
+    [InlineData("Fuel.Transaction.Move")]
+    public void DirectStepRequiresOpenJournal(string key)
+    {
+        var (raw, storage, item) = SetupMotion(false, 5);
+        var failure = new InvalidOperationException("Second step");
+        var last = new Mock<ITransactionalOperation>();
+        last.Setup(x => x.Apply(It.IsAny<ITransactionContext>())).Throws(failure);
+        ITransactionalOperation[] steps = [IoC.Resolve<ITransactionalOperation>(key, item), last.Object];
+        var macro = IoC.Resolve<ICommand>("Commands.TransactionalMacro", (object)steps);
+        var error = Assert.Throws<InvalidOperationException>(macro.Execute);
+        Assert.Equal((8, 4, 5), ((int)raw.GetProperty("Fuel"), ((Point)raw.GetProperty("Position"))[0],
+            ((Point)raw.GetProperty("Position"))[1]));
+        Assert.NotSame(failure, error);
+        last.Verify(x => x.Apply(It.IsAny<ITransactionContext>()), Times.Never);
+        storage.Verify(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void DoubleBurnRetriesAfterFailure(bool scalar, bool rejectPublish)
+    {
+        var (raw, storage, item) = SetupMotion(scalar, 5);
+        var reject = true;
+        var error = new InvalidOperationException("Rejected");
+        storage.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback<IReadOnlyDictionary<string, object>>(changes =>
+            {
+                if (reject) throw error;
+                raw.Publish(changes);
+            });
+        var turn = new MacroCommand([
+            IoC.Resolve<ICommand>("Commands.BurnFuel", item),
+            new ActionCommand(() =>
+            {
+                Assert.Equal(5, item.GetProperty("Fuel"));
+                Assert.Equal(8, raw.GetProperty("Fuel"));
+            }),
+            IoC.Resolve<ICommand>("Macro.MoveWithFuel", item),
+            new ActionCommand(() =>
+            {
+                Assert.Equal(2, item.GetProperty("Fuel"));
+                Assert.Equal(new Point(4, 15), item.GetProperty("Position"));
+                Assert.Equal(8, raw.GetProperty("Fuel"));
+                Assert.Equal(new Point(4, 5), raw.GetProperty("Position"));
+                if (reject && !rejectPublish) throw error;
+            })
+        ]);
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => item.ExecuteInTransaction(turn)));
+        Assert.Equal(8, raw.GetProperty("Fuel"));
+        Assert.Equal(new Point(4, 5), raw.GetProperty("Position"));
+        storage.Verify(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()), rejectPublish ? Times.Once() : Times.Never());
+        reject = false;
+        item.ExecuteInTransaction(turn);
+        Assert.Equal(2, raw.GetProperty("Fuel"));
+        Assert.Equal(new Point(4, 15), raw.GetProperty("Position"));
+        storage.Verify(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OverflowRollsBackBothBurns(bool scalar)
+    {
+        var (raw, storage, item) = SetupMotion(scalar, int.MaxValue);
+        var turn = new MacroCommand([
+            IoC.Resolve<ICommand>("Commands.BurnFuel", item),
+            IoC.Resolve<ICommand>("Macro.MoveWithFuel", item)
+        ]);
+        Assert.Throws<OverflowException>(() => item.ExecuteInTransaction(turn));
+        Assert.Equal(8, raw.GetProperty("Fuel"));
+        Assert.Equal(new Point(4, int.MaxValue), raw.GetProperty("Position"));
+        storage.Verify(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        storage.Verify(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()), Times.Never);
+    }
+
+    private static (GameItem, Mock<IAtomicGameItem>, TransactionalGameItem) SetupMotion(bool scalar, int y)
+    {
+        RegisterMove();
+        Register("Adapters.IFuelCheckable", a => new FuelStagingTests.ScalarFuelRole((IGameItem)a[0]));
+        Register("Adapters.IFuelBurnable", a => new FuelStagingTests.ScalarFuelRole((IGameItem)a[0]));
+        Register("Adapters.IMoving", a => new VectorRole((IGameItem)a[0]));
+        new RegisterIoCDependencyFuelCommand().Execute();
+        var raw = new GameItem(new Dictionary<string, object>
+        {
+            ["Position"] = new Point(4, y), ["Fuel"] = 8, ["FuelConsumption"] = 3
+        });
+        if (scalar)
+        {
+            raw.SetProperty("Speed", 10);
+            raw.SetProperty("Angle", new Angle(0) + new Angle(2));
+        }
+        else raw.SetProperty("Velocity", new Vector(0, 10));
+        var storage = new Mock<IAtomicGameItem>();
+        storage.Setup(x => x.GetProperty(It.IsAny<string>())).Returns(raw.GetProperty);
+        storage.Setup(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>())).Callback<string, object>(raw.SetProperty);
+        return (raw, storage, new TransactionalGameItem(storage.Object));
+    }
+
     private sealed class VectorRole(IGameItem item) : IMoving
     {
         public Vector Velocity => (Vector)item.GetProperty("Velocity");

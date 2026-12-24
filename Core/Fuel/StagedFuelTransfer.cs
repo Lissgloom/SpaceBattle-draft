@@ -13,8 +13,8 @@ public sealed class StagedFuelTransfer : IFuelTransferable
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentException.ThrowIfNullOrWhiteSpace(donorKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(recipientKey);
-        if (StringComparer.Ordinal.Equals(donorKey, recipientKey))
-            throw new ArgumentException("Fuel transfer requires distinct accounts.", nameof(recipientKey));
+        FuelGuard.EnsureArgument(!StringComparer.Ordinal.Equals(donorKey, recipientKey),
+            "Fuel transfer requires distinct accounts.", nameof(recipientKey));
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
         (_ledger, _donorKey, _recipientKey, _capacity, _amount) = (ledger, donorKey, recipientKey, capacity, amount);
@@ -26,10 +26,9 @@ public sealed class StagedFuelTransfer : IFuelTransferable
     {
         var donor = (int)_ledger.GetProperty(_donorKey);
         var recipient = (int)_ledger.GetProperty(_recipientKey);
-        if (donor < _amount)
-            throw new InvalidOperationException("Insufficient donor fuel.");
-        if (recipient < 0 || recipient > _capacity || _amount > _capacity - recipient)
-            throw new InvalidOperationException("Recipient cannot accept the fuel.");
+        FuelGuard.EnsureState(donor >= _amount, "Insufficient donor fuel.");
+        FuelGuard.EnsureState(recipient >= 0 && recipient <= _capacity && _amount <= _capacity - recipient,
+            "Recipient cannot accept the fuel.");
         _ledger.SetProperty(_donorKey, donor - _amount);
         _ledger.SetProperty(_recipientKey, recipient + _amount);
     }

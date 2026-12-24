@@ -6,7 +6,7 @@ internal class FuelTargetPlan
     {
         (Type Contract, Func<FuelTargetPlan> Create)[] plans =
         [
-            (typeof(TransactionalGameItem), () => new SharedPlan()),
+            (typeof(TransactionalGameItem), () => new SharedPlan((TransactionalGameItem)target)),
             (typeof(IAtomicGameItem), () => new AtomicPlan()),
             (typeof(object), () => new FuelTargetPlan())
         ];
@@ -35,12 +35,16 @@ internal class FuelTargetPlan
         }
     }
 
-    private sealed class SharedPlan : FuelTargetPlan
+    private sealed class SharedPlan(TransactionalGameItem item) : FuelTargetPlan
     {
         public override ICommand Build(object target, Func<object, ICommand> create) =>
-            new StagedFuelMacroCommand((TransactionalGameItem)target, create(target), shared: true);
+            new StagedFuelMacroCommand(item, create(target), shared: true);
 
         public override ITransactionalOperation Step<T>(ICommand command, Func<T> read, Action<T> write) =>
-            new MoveWithFuelOperation(transaction => TransactionCoordinator.Apply(command, transaction));
+            new MoveWithFuelOperation(transaction =>
+            {
+                item.RequireWritableTransaction();
+                TransactionCoordinator.Apply(command, transaction);
+            });
     }
 }

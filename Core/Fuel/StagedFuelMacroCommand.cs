@@ -5,7 +5,7 @@ internal sealed class StagedFuelMacroCommand(TransactionalGameItem item, IComman
     public void Execute() => item.ExecuteInTransaction(plan);
     public void Apply(ITransactionContext transaction)
     {
-        if (!shared) throw new InvalidOperationException("Nested fuel movement requires a shared transactional game item.");
+        FuelGuard.EnsureState(shared, "Nested fuel movement requires a shared transactional game item.");
         item.RequireWritableTransaction();
         TransactionCoordinator.Apply(plan, transaction);
     }
