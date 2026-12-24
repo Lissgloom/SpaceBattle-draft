@@ -1,6 +1,16 @@
 namespace SpaceBattle.Lib;
 
-public sealed class StorageCommandLink : ICommand
+internal interface IStorageQueueReference
+{
+    void RequireMembership(IReadOnlyDictionary<Guid, StorageCommandLink> pending);
+}
+
+internal interface IStorageLinkCodec
+{
+    void Detach(IGameItem item, string propertyName);
+}
+
+public sealed class StorageCommandLink : ICommand, IStorageQueueReference
 {
     private readonly Action<ICommand> _execute;
 
@@ -12,13 +22,20 @@ public sealed class StorageCommandLink : ICommand
     public Guid Id { get; }
     internal ICommand? Target { private get; set; }
 
+    void IStorageQueueReference.RequireMembership(IReadOnlyDictionary<Guid, StorageCommandLink> pending) =>
+        StorageGuard.RejectState(!ReferenceEquals(pending.GetValueOrDefault(Id), this),
+            $"Command link {Id} does not refer to an entry in the saved FIFO.");
+
     public void Execute() => _execute(Target ?? throw new InvalidOperationException("Command has not been restored."));
 }
 
 public sealed class StorageDetachedCommandReference;
 
-public sealed class StorageCommandLinkCodec : IStorageValueCodec
+public sealed class StorageCommandLinkCodec : IStorageValueCodec, IStorageLinkCodec
 {
+    void IStorageLinkCodec.Detach(IGameItem item, string propertyName) =>
+        item.SetProperty(propertyName, new StorageDetachedCommandReference());
+
     public System.Text.Json.JsonElement Encode(object value, IReadOnlyDictionary<string, IGameItem> entities)
     {
         ArgumentNullException.ThrowIfNull(value);

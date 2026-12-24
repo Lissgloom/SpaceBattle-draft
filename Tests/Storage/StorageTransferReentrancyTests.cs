@@ -77,11 +77,14 @@ public sealed class StorageTransferReentrancyTests : IocFixture, IStorageProfile
         var error = Record.Exception(() => source.Transfer(prepare =>
         {
             source.Enqueue(second);
+            Assert.Equal(2, JsonSerializer.Deserialize<StorageSnapshot>(source.Save())!.Pending.Length);
+            Assert.False(source.TryExecuteNext());
             target = prepare(Parent);
             source.Enqueue(third);
             _decode = () =>
             {
                 _decode = null;
+                Assert.Throws<InvalidOperationException>(() => source.TryExecuteNext());
                 if (abort) source.Enqueue(Entry());
                 else Assert.Throws<InvalidOperationException>(() => source.Enqueue(Entry()));
             };

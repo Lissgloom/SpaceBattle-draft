@@ -30,7 +30,7 @@ public class InMemoryGameRepository : IGameRepository
         ArgumentNullException.ThrowIfNull(entity);
         lock (_gate)
         {
-            if (!_items.ContainsKey(entityId)) throw new KeyNotFoundException(entityId);
+            StorageGuard.RequireEntity(_items.ContainsKey(entityId), entityId);
             _items[entityId] = entity;
         }
     }
@@ -56,7 +56,7 @@ public class InMemoryGameRepository : IGameRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
         lock (_gate)
         {
-            if (!_items.Remove(entityId)) throw new KeyNotFoundException(entityId);
+            StorageGuard.RequireEntity(_items.Remove(entityId), entityId);
         }
     }
 

@@ -9,14 +9,10 @@ public sealed class StorageGameSession
     private readonly Dictionary<Guid, StorageCommandLink> _links = new();
     private readonly IStorageProfile _profile;
     private readonly string _profileId;
-    private List<StorageCommandLink>? _decodingReferences;
-    private bool _migrating;
-    private bool _queueFrozen;
-    private Ownership _ownership;
+    private List<IStorageQueueReference>? _decodingReferences;
+    private StorageSessionState _state = new StorageSessionState.Blocked("The session cannot act as owner: Staged.");
     private bool _restoring;
     private int _callbackDepth;
-
-    private enum Ownership { Staged, Active, Retired, Aborted }
 
     private StorageGameSession(Scope scope, string profileId, IStorageProfile profile, long generation, InMemoryGameRepository repository)
     {
@@ -35,7 +31,7 @@ public sealed class StorageGameSession
     public static StorageGameSession Restore(byte[] snapshot, Scope parent)
     {
         var session = RestoreStaged(snapshot, parent);
-        session._ownership = Ownership.Active;
+        session._state = new StorageSessionState.Active();
         return session;
     }
 
@@ -60,11 +56,12 @@ public sealed class StorageGameSession
             {
                 var schema = profile.GetProperties(entity.Id);
                 var properties = entity.Properties.ToDictionary(property => property.Name, StringComparer.Ordinal);
-                if (schema.Count != properties.Count) throw new InvalidDataException("Snapshot does not match the property schema.");
+                StorageGuard.RejectSchema(schema.Count != properties.Count,
+                    "Snapshot does not match the property schema.");
                 foreach (var (name, codecId) in schema)
                 {
-                    if (!properties.TryGetValue(name, out var property) || property.Codec != codecId)
-                        throw new InvalidDataException("Snapshot uses an incompatible property or value codec.");
+                    StorageGuard.RejectSchema(!properties.TryGetValue(name, out var property) || property.Codec != codecId,
+                        "Snapshot uses an incompatible property or value codec.");
                     repository.Retrieve(entity.Id).SetProperty(name, ValueCodec(codecId).Decode(property.Payload, repository));
                 }
             }
@@ -79,7 +76,7 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            CheckOwner();
+            _state.RequireOwner();
             var entry = Prepare(descriptor);
             try { InvokeCallback(() => { Decode(entry); return true; }); }
             catch { _links.Remove(entry.Descriptor.Id); throw; }
@@ -96,9 +93,9 @@ public sealed class StorageGameSession
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentException.ThrowIfNullOrWhiteSpace(descriptor.Codec);
-        if (descriptor.Id == Guid.Empty) throw new ArgumentException("The FIFO ID cannot be empty.", nameof(descriptor));
-        if (descriptor.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-            throw new ArgumentException("The FIFO payload is required.", nameof(descriptor));
+        StorageGuard.RejectArgument(descriptor.Id == Guid.Empty, "The FIFO ID cannot be empty.", nameof(descriptor));
+        StorageGuard.RejectArgument(descriptor.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null,
+            "The FIFO payload is required.", nameof(descriptor));
         var copy = descriptor with { Payload = descriptor.Payload.Clone() };
         var link = new StorageCommandLink(copy.Id, ExecuteLinked);
         _links.Add(copy.Id, link);
@@ -111,18 +108,17 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            CheckOwner();
-            if (_migrating) throw new InvalidOperationException("Cannot execute a link during transfer.");
+            _state.RequireExclusive("Cannot execute a link during transfer.");
             InvokeCallback(() => { command.Execute(); return true; });
         }
     }
 
     private object ResolveLinkArgument(object[] args)
     {
-        if (args.Length != 1) throw new ArgumentException("Expected one FIFO ID.", nameof(args));
+        StorageGuard.RejectArgument(args.Length != 1, "Expected one FIFO ID.", nameof(args));
         ArgumentNullException.ThrowIfNull(args[0]);
-        if (args[0] is not Guid id) throw new ArgumentException("Expected a GUID FIFO ID.", nameof(args));
-        return ResolveLink(id);
+        StorageGuard.RejectArgument(args[0] is not Guid, "Expected a GUID FIFO ID.", nameof(args));
+        return ResolveLink((Guid)args[0]);
     }
 
     private StorageCommandLink ResolveLink(Guid id)
@@ -131,7 +127,8 @@ public sealed class StorageGameSession
         {
             if (!_links.TryGetValue(id, out var link))
             {
-                if (_restoring) throw new FormatException($"Command link {id} does not refer to an entry in the snapshot FIFO.");
+                StorageGuard.RejectFormat(_restoring,
+                    $"Command link {id} does not refer to an entry in the snapshot FIFO.");
                 throw new KeyNotFoundException($"Unknown command link {id}.");
             }
             _decodingReferences?.Add(link);
@@ -157,15 +154,14 @@ public sealed class StorageGameSession
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
         lock (_gate)
         {
-            CheckOwner();
-            if (_migrating) throw new InvalidOperationException("Cannot detach a link during transfer.");
+            _state.RequireExclusive("Cannot detach a link during transfer.");
             var item = Repository.Retrieve(entityId);
             InvokeCallback(() =>
             {
                 var codec = _profile.GetProperties(entityId)[propertyName];
-                if (ValueCodec(codec) is not StorageCommandLinkCodec)
-                    throw new InvalidOperationException("Only properties using StorageCommandLinkCodec support detachment.");
-                item.SetProperty(propertyName, new StorageDetachedCommandReference());
+                var links = ValueCodec(codec) as IStorageLinkCodec
+                    ?? throw new InvalidOperationException("Only properties using StorageCommandLinkCodec support detachment.");
+                links.Detach(item, propertyName);
                 return true;
             });
         }
@@ -175,10 +171,7 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            CheckQueueWritable();
-            if (_migrating || _ownership == Ownership.Retired) return false;
-            CheckOwner();
-            if (!_pending.TryDequeue(out var entry)) return false;
+            if (!_state.CanExecute() || !_pending.TryDequeue(out var entry)) return false;
             _links.Remove(entry.Descriptor.Id);
             entry.Command.Execute();
             return true;
@@ -189,7 +182,7 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            CheckOwner();
+            _state.RequireOwner();
             CheckSnapshotBoundary();
             return Capture(out _);
         }
@@ -202,11 +195,11 @@ public sealed class StorageGameSession
         int prefix;
         lock (_gate)
         {
-            CheckOwner();
+            _state.RequireOwner();
             CheckSnapshotBoundary();
-            if (_migrating) throw new InvalidOperationException("Transfer is already in progress.");
+            _state.RequireExclusive("Transfer is already in progress.");
             snapshot = Capture(out prefix);
-            _migrating = true;
+            _state = new StorageSessionState.Migrating();
         }
 
         StorageGameSession? destination = null;
@@ -215,8 +208,8 @@ public sealed class StorageGameSession
         {
             lock (_gate)
             {
-                if (!accepting || destination is not null)
-                    throw new InvalidOperationException("Only one destination may be prepared during transfer.");
+                StorageGuard.RejectState(!accepting || destination is not null,
+                    "Only one destination may be prepared during transfer.");
                 return destination = RestoreStaged(snapshot, parent);
             }
         }
@@ -227,28 +220,30 @@ public sealed class StorageGameSession
             lock (_gate)
             {
                 accepting = false;
-                if (destination is null) throw new InvalidOperationException("Transfer callback did not prepare a destination.");
+                StorageGuard.RejectState(destination is null, "Transfer callback did not prepare a destination.");
                 lock (destination._gate)
                 {
-                    _queueFrozen = true;
+                    var previous = _state;
+                    _state = StorageSessionState.Frozen();
                     try { destination.AppendTail(_pending.Skip(prefix)); }
-                    finally { _queueFrozen = false; }
+                    finally { _state = previous; }
                     _pending.Clear();
                     _links.Clear();
-                    _ownership = Ownership.Retired;
-                    destination._ownership = Ownership.Active;
+                    _state = new StorageSessionState.Retired();
+                    destination._state = new StorageSessionState.Active();
                 }
                 return destination;
             }
         }
-        finally
+        catch
         {
             lock (_gate)
             {
                 accepting = false;
-                _migrating = false;
-                if (_ownership != Ownership.Retired && destination is not null) destination.Abort();
+                _state = new StorageSessionState.Active();
+                destination?.Abort();
             }
+            throw;
         }
     }
 
@@ -268,7 +263,7 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            _ownership = Ownership.Aborted;
+            _state = new StorageSessionState.Blocked("The session cannot act as owner: Aborted.");
             _pending.Clear();
             _links.Clear();
         }
@@ -278,16 +273,17 @@ public sealed class StorageGameSession
     {
         var pending = _pending.ToArray();
         prefix = pending.Length;
-        _queueFrozen = true;
+        var previous = _state;
+        _state = StorageSessionState.Frozen();
         try { return InvokeCallback(() => Serialize(pending)); }
-        finally { _queueFrozen = false; }
+        finally { _state = previous; }
     }
 
     private byte[] Serialize(PendingEntry[] pending)
     {
         var savedLinks = pending.ToDictionary(entry => entry.Descriptor.Id, entry => entry.Command);
         foreach (var entry in pending)
-            foreach (var link in entry.References) ValidateLink(link, savedLinks);
+            foreach (var link in entry.References) link.RequireMembership(savedLinks);
         var items = Repository.CaptureIndex();
         var entities = items.Select(pair => new StorageEntitySnapshot(pair.Key,
             _profile.GetProperties(pair.Key).Select(property => new StorageEncodedProperty(property.Key, property.Value,
@@ -299,27 +295,21 @@ public sealed class StorageGameSession
     private static JsonElement EncodeProperty(object value, string codec, IReadOnlyDictionary<string, IGameItem> items,
         IReadOnlyDictionary<Guid, StorageCommandLink> savedLinks)
     {
-        if (value is StorageCommandLink link) ValidateLink(link, savedLinks);
+        (value as IStorageQueueReference)?.RequireMembership(savedLinks);
         return ValueCodec(codec).Encode(InMemoryGameRepository.ValueForEncoding(value), items);
-    }
-
-    private static void ValidateLink(StorageCommandLink link, IReadOnlyDictionary<Guid, StorageCommandLink> savedLinks)
-    {
-        if (!ReferenceEquals(savedLinks.GetValueOrDefault(link.Id), link))
-            throw new InvalidOperationException($"Command link {link.Id} does not refer to an entry in the saved FIFO.");
     }
 
     private sealed record PendingEntry(StorageCommandDescriptor Descriptor, StorageCommandLink Command)
     {
-        public List<StorageCommandLink> References { get; } = new();
+        public List<IStorageQueueReference> References { get; } = new();
     }
 
     private static IStorageValueCodec ValueCodec(string id) => IoC.Resolve<IStorageValueCodec>("Storage.Values." + id);
 
     private void CheckSnapshotBoundary()
     {
-        if (_callbackDepth != 0)
-            throw new InvalidOperationException("Cannot save or transfer a session from a running command, codec or profile callback.");
+        StorageGuard.RejectState(_callbackDepth != 0,
+            "Cannot save or transfer a session from a running command, codec or profile callback.");
     }
 
     private T InvokeCallback<T>(Func<T> callback)
@@ -327,17 +317,6 @@ public sealed class StorageGameSession
         _callbackDepth++;
         try { return InScope(Scope, callback); }
         finally { _callbackDepth--; }
-    }
-
-    private void CheckQueueWritable()
-    {
-        if (_queueFrozen) throw new InvalidOperationException("The queue is frozen during capture or tail handoff.");
-    }
-
-    private void CheckOwner()
-    {
-        CheckQueueWritable();
-        if (_ownership != Ownership.Active) throw new InvalidOperationException($"The session cannot act as owner: {_ownership}.");
     }
 
     private static T InScope<T>(Scope scope, Func<T> action)

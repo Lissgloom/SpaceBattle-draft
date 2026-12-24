@@ -32,13 +32,14 @@ public sealed class RegisterStorageDependenciesCommand : ICommand
     {
         CheckArity(args, 1);
         ArgumentNullException.ThrowIfNull(args[0]);
-        if (args[0] is not string id) throw new ArgumentException("Expected a string entity ID.", nameof(args));
+        StorageGuard.RejectArgument(args[0] is not string, "Expected a string entity ID.", nameof(args));
+        var id = (string)args[0];
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         return id;
     }
 
     private static void CheckArity(object[] args, int expected)
     {
-        if (args.Length != expected) throw new ArgumentException($"Expected {expected} argument(s).", nameof(args));
+        StorageGuard.RejectArgument(args.Length != expected, $"Expected {expected} argument(s).", nameof(args));
     }
 }
