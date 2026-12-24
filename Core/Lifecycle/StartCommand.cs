@@ -12,8 +12,7 @@ public class StartCommand : ICommand
 
     public void Execute()
     {
-        if (_startable.ActiveCommand is not null)
-            throw new InvalidOperationException("The operation is already active.");
+        LifecycleGuard.RejectState(_startable.ActiveCommand is not null, "The operation is already active.");
         var repeatable = _startable.RepeatableCommand;
         var injectable = _startable.Injectable;
         var queued = _startable.QueuedCommand;
@@ -23,15 +22,14 @@ public class StartCommand : ICommand
         ArgumentNullException.ThrowIfNull(injectable);
         ArgumentNullException.ThrowIfNull(queued);
         ArgumentNullException.ThrowIfNull(receiver);
-        if (!ReferenceEquals(injectable, queued))
-            throw new ArgumentException("The queued command must be the injectable wrapper.");
+        LifecycleGuard.RequireSameProxy(injectable, queued, "The queued command must be the injectable wrapper.");
 
         void ClearCurrent()
         {
             if (ReferenceEquals(_startable.ActiveCommand, injectable)) _startable.ActiveCommand = null;
         }
 
-        if (repeatable is IQueuedLifecycle lifecycle) lifecycle.Bind(queued, ClearCurrent);
+        (repeatable as IQueuedLifecycle)?.Bind(queued, ClearCurrent);
 
         injectable.Inject(repeatable);
         try

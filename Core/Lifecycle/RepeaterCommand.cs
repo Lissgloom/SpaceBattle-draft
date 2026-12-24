@@ -18,8 +18,7 @@ public sealed class RepeaterCommand : ICommand, IQueuedLifecycle
 
     void IQueuedLifecycle.Bind(ICommand entry, Action complete)
     {
-        if (!ReferenceEquals(_entry, entry))
-            throw new ArgumentException("The repeater must schedule the same proxy.");
+        LifecycleGuard.RequireSameProxy(_entry, entry, "The repeater must schedule the same proxy.");
         _complete = complete;
     }
 
@@ -40,7 +39,7 @@ public sealed class RepeaterCommand : ICommand, IQueuedLifecycle
         bool run;
         lock (_gate)
         {
-            if (_inFlight) throw new InvalidOperationException("A repeat attempt is already running.");
+            LifecycleGuard.RejectState(_inFlight, "A repeat attempt is already running.");
             if (!_entry.Targets(this)) return;
             run = _remaining > 0;
             if (run) _remaining--;
