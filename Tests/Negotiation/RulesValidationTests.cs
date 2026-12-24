@@ -90,9 +90,8 @@ public class RulesValidationTests
     {
         using var _ = Arrange();
 
-        var result = Validate(Make(damage: 1.5));
-
-        Assert.Contains(result.Errors, e => e.Contains("must be an integer"));
+        var error = Assert.Throws<ArgumentException>(() => Make(damage: 1.5));
+        Assert.Contains("must be an integer", error.Message);
     }
 
     [Theory]

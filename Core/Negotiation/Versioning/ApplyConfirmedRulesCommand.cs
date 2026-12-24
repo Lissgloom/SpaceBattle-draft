@@ -25,8 +25,8 @@ internal sealed class ScopedRuleActivation(IRuleStartAdmission admission, int ve
 
     public void Publish(RuleSet rules, IReadOnlyGameItem adapter)
     {
-        if (expectedRules is not null && !ReferenceEquals(expectedRules, rules))
-            throw new InvalidOperationException("The agreed rules do not match the requested snapshot.");
+        NegotiationGuard.RejectState(expectedRules is not null && !ReferenceEquals(expectedRules, rules),
+            "The agreed rules do not match the requested snapshot.");
         scope.RegisterBatch(new Dictionary<string, Func<object[], object>>
         {
             ["Rules.Active.Set"] = _ => rules,

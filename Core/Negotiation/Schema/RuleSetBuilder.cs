@@ -9,8 +9,7 @@ public sealed class RuleSetBuilder
 
     public RuleSetBuilder With(string key, RuleValue value)
     {
-        if (string.IsNullOrWhiteSpace(key))
-            throw new ArgumentException("Key must not be empty", nameof(key));
+        NegotiationGuard.RejectArgument(string.IsNullOrWhiteSpace(key), "Key must not be empty", nameof(key));
 
         value.RequireCodec(key);
         _values[key] = value;

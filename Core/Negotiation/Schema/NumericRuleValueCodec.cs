@@ -30,13 +30,10 @@ internal sealed class IntegerRuleValueCodec : IRuleValueCodec
     public string TypeId => "integer";
     public bool IsNumeric => true;
 
-    internal static bool Accepts(RuleValue value) =>
-        value.IntegerNumber.HasValue || (value.Number == Math.Round(value.Number) &&
-            value.Number >= long.MinValue && value.Number < 9223372036854775808d);
-
     public bool TryParse(string text, out RuleValue value, out string error)
     {
-        if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var exact))
+        if (text.AsSpan().ContainsAnyExcept("0123456789+- \t\r\n\v\f") ||
+            !long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var exact))
         {
             value = default;
             error = "must be an integer in the Int64 range";
@@ -48,7 +45,7 @@ internal sealed class IntegerRuleValueCodec : IRuleValueCodec
     }
 
     public string Format(RuleValue value) =>
-        value.IntegerNumber?.ToString(CultureInfo.InvariantCulture) ?? value.Number.ToString("R", CultureInfo.InvariantCulture);
+        value.IntegerNumber!.Value.ToString(CultureInfo.InvariantCulture);
 }
 
 internal sealed class RealRuleValueCodec : IRuleValueCodec

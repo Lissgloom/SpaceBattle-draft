@@ -23,9 +23,11 @@ public sealed class MultiPartyRuleAgreement : IRuleAgreementSession
         foreach (var participant in requiredParticipants)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(participant);
-            if (!_required.Add(participant)) throw new ArgumentException("Duplicate participant.", nameof(requiredParticipants));
+            NegotiationGuard.RejectArgument(!_required.Add(participant),
+                "Duplicate participant.", nameof(requiredParticipants));
         }
-        if (_required.Count == 0) throw new ArgumentException("At least one participant is required.", nameof(requiredParticipants));
+        NegotiationGuard.RejectArgument(_required.Count == 0,
+            "At least one participant is required.", nameof(requiredParticipants));
         _manager = new RuleVersionManager(schema, validator);
     }
 
@@ -53,8 +55,9 @@ public sealed class MultiPartyRuleAgreement : IRuleAgreementSession
         lock (_gate)
         {
             _manager.EnsureMutationAllowed();
-            if (!_required.Contains(participantId)) throw new ArgumentException("Unknown participant.", nameof(participantId));
-            if (_manager.Current.Version != expectedVersion) throw new InvalidOperationException("Stale rules confirmation.");
+            NegotiationGuard.RejectArgument(!_required.Contains(participantId),
+                "Unknown participant.", nameof(participantId));
+            NegotiationGuard.RejectState(_manager.Current.Version != expectedVersion, "Stale rules confirmation.");
             if (_confirmed.Add(participantId) && _confirmed.Count == _required.Count) _manager.Confirm(expectedVersion);
             return _manager.Current.IsConfirmed;
         }

@@ -11,8 +11,7 @@ public sealed class CompositeRuleValidator : IRuleValidator
 
     public CompositeRuleValidator(IEnumerable<IRuleValidator> children)
     {
-        if (children is null)
-            throw new ArgumentNullException(nameof(children));
+        ArgumentNullException.ThrowIfNull(children);
 
         _children = children.ToList();
     }

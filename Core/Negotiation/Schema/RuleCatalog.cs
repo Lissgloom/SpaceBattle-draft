@@ -15,28 +15,28 @@ public sealed class RuleCatalog : IRuleCatalog
     {
         if (schemaVersion <= 0)
             throw new ArgumentOutOfRangeException(nameof(schemaVersion), "Schema version must be > 0");
-        if (sources is null)
-            throw new ArgumentNullException(nameof(sources));
+        ArgumentNullException.ThrowIfNull(sources);
 
         SchemaVersion = schemaVersion;
 
         foreach (var definition in sources.SelectMany(s => s.Definitions))
         {
             ArgumentNullException.ThrowIfNull(definition);
-            if (!Enum.IsDefined(definition.Kind)) throw new InvalidOperationException("Unknown rule kind.");
+            NegotiationGuard.RejectState(!Enum.IsDefined(definition.Kind), "Unknown rule kind.");
             var codec = definition.ValueCodec;
-            if (string.IsNullOrWhiteSpace(codec.TypeId)) throw new InvalidOperationException("Empty codec ID.");
-            if (definition.Min is { } min && !double.IsFinite(min)) throw new InvalidOperationException("Invalid minimum.");
-            if (definition.Max is { } max && !double.IsFinite(max)) throw new InvalidOperationException("Invalid maximum.");
-            if (definition.Min > definition.Max) throw new InvalidOperationException("Reversed bounds.");
-            if (!codec.IsNumeric && (definition.Min.HasValue || definition.Max.HasValue)) throw new InvalidOperationException("Non-numeric bounds.");
-            if (string.IsNullOrWhiteSpace(definition.Key))
-                throw new InvalidOperationException("Rule definition has an empty key.");
+            NegotiationGuard.RejectState(string.IsNullOrWhiteSpace(codec.TypeId), "Empty codec ID.");
+            NegotiationGuard.RejectState(definition.Min is { } min && !double.IsFinite(min), "Invalid minimum.");
+            NegotiationGuard.RejectState(definition.Max is { } max && !double.IsFinite(max), "Invalid maximum.");
+            NegotiationGuard.RejectState(definition.Min > definition.Max, "Reversed bounds.");
+            NegotiationGuard.RejectState(!codec.IsNumeric && (definition.Min.HasValue || definition.Max.HasValue),
+                "Non-numeric bounds.");
+            NegotiationGuard.RejectState(string.IsNullOrWhiteSpace(definition.Key),
+                "Rule definition has an empty key.");
             var key = definition.Key;
-            if (key == "SchemaVersion" || key != key.Trim() || key.StartsWith('#') || key.IndexOfAny(['=', '\r', '\n']) >= 0)
-                throw new ArgumentException($"Reserved or unparseable rule key '{key}'.", nameof(sources));
-            if (!_byKey.TryAdd(definition.Key, definition))
-                throw new InvalidOperationException($"Duplicate rule definition '{definition.Key}'.");
+            NegotiationGuard.RejectArgument(key == "SchemaVersion" || key != key.Trim() || key.StartsWith('#') || key.IndexOfAny(['=', '\r', '\n']) >= 0,
+                $"Reserved or unparseable rule key '{key}'.", nameof(sources));
+            NegotiationGuard.RejectState(!_byKey.TryAdd(definition.Key, definition),
+                $"Duplicate rule definition '{definition.Key}'.");
         }
 
         All = _byKey.Values.OrderBy(d => d.Key, StringComparer.Ordinal).ToList().AsReadOnly();

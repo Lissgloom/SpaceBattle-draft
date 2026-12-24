@@ -12,8 +12,9 @@ public sealed class RangeValidator : IRuleValidator
 
     private static int Compare(RuleValue value, double bound)
     {
-        var comparison = value.Number.CompareTo(bound);
-        if (comparison != 0 || value.IntegerNumber is not long exact) return comparison;
+        if (value.IntegerNumber is not long exact) return value.Number.CompareTo(bound);
+        var comparison = ((double)exact).CompareTo(bound);
+        if (comparison != 0) return comparison;
         return ((Int128)exact).CompareTo((Int128)bound);
     }
 
@@ -34,9 +35,6 @@ public sealed class RangeValidator : IRuleValidator
                 errors.Add($"Rule '{kv.Key}' must be a finite number");
                 continue;
             }
-
-            if (!definition.AcceptsNumber(kv.Value))
-                errors.Add($"Rule '{kv.Key}' must be an integer");
 
             if (definition.Min is { } min && Compare(kv.Value, min) < 0)
                 errors.Add($"Rule '{kv.Key}' = {kv.Value} is below minimum {min}");

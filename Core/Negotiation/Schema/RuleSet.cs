@@ -13,8 +13,7 @@ public sealed class RuleSet
 
     public RuleSet(int schemaVersion, IEnumerable<KeyValuePair<string, RuleValue>> values)
     {
-        if (values is null)
-            throw new ArgumentNullException(nameof(values));
+        ArgumentNullException.ThrowIfNull(values);
 
         SchemaVersion = schemaVersion;
         var sorted = new SortedDictionary<string, RuleValue>(StringComparer.Ordinal);

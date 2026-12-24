@@ -8,6 +8,7 @@ public sealed class RuleVersioningModule : IRulesModule
     {
         RuleVersionManager? manager = null;
         var gate = new object();
+        var isInitializing = false;
         RuleVersionManager RequireManager()
         {
             lock (gate) return manager ?? throw new InvalidOperationException("Initialize Rules.Versioning.Manager first.");
@@ -19,14 +20,26 @@ public sealed class RuleVersioningModule : IRulesModule
                 RuleVersionManager existing;
                 lock (gate)
                 {
+                    NegotiationGuard.RejectState(isInitializing, "Rules manager initialization is in progress.");
                     if (args.Length == 0 && manager is not null) return manager;
-                    if (args is not [RuleSet initial]) throw new ArgumentException("Expected one rules snapshot.", nameof(args));
-                    if (manager is null) return manager = new RuleVersionManager(initial, IoC.Resolve<IRuleValidator>("Rules.Validator"));
+                    NegotiationGuard.RejectArgument(args is not [RuleSet], "Expected one rules snapshot.", nameof(args));
+                    var initial = (RuleSet)args[0];
+                    if (manager is null)
+                    {
+                        isInitializing = true;
+                        try
+                        {
+                            var created = new RuleVersionManager(initial, IoC.Resolve<IRuleValidator>("Rules.Validator"));
+                            manager = created;
+                            return created;
+                        }
+                        finally { isInitializing = false; }
+                    }
                     existing = manager;
                 }
                 var requested = (RuleSet)args[0];
-                if (existing.Current.Schema.ToCanonicalText() != requested.ToCanonicalText())
-                    throw new InvalidOperationException("Different rules require Rules.Session.Create or a separate game Scope.");
+                NegotiationGuard.RejectState(existing.Current.Schema.ToCanonicalText() != requested.ToCanonicalText(),
+                    "Different rules require Rules.Session.Create or a separate game Scope.");
                 return existing;
             },
             ["Rules.Versioning.StartAdmission"] = RuleModuleFactory.NoArguments(RequireManager),

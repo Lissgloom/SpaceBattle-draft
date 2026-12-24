@@ -8,7 +8,11 @@ public sealed class RuleTextParser : IRuleTextParser
 {
     private readonly IRuleCatalog _catalog;
 
-    public RuleTextParser(IRuleCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+    public RuleTextParser(IRuleCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        _catalog = catalog;
+    }
 
     public ParseResult Parse(string? text)
     {

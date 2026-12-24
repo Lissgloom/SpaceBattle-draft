@@ -17,8 +17,8 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     public RuleVersion RequireConfirmed(int expectedVersion)
     {
         var current = Current;
-        if (current.Version != expectedVersion || !current.IsConfirmed)
-            throw new InvalidOperationException("Starting a game requires the current confirmed rules version.");
+        NegotiationGuard.RejectState(current.Version != expectedVersion || !current.IsConfirmed,
+            "Starting a game requires the current confirmed rules version.");
         return current;
     }
     public void WithConfirmed(int expectedVersion, Action<RuleVersion> activate)
@@ -35,12 +35,12 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
     }
     internal void EnsureMutationAllowed()
     {
-        if (_inCallback) throw new InvalidOperationException("Cannot mutate rules during validation or activation.");
+        NegotiationGuard.RejectState(_inCallback, "Cannot mutate rules during validation or activation.");
     }
     private void Validate(RuleSet schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        if (!_validator.Validate(schema).IsValid) throw new ArgumentException("Invalid rules.", nameof(schema));
+        NegotiationGuard.RejectArgument(!_validator.Validate(schema).IsValid, "Invalid rules.", nameof(schema));
     }
     public void UpdateSchema(RuleSet newSchema)
     {
@@ -58,7 +58,7 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
         lock (_gate)
         {
             EnsureMutationAllowed();
-            if (expectedVersion != _currentVersion.Version) throw new InvalidOperationException("Stale rules confirmation.");
+            NegotiationGuard.RejectState(expectedVersion != _currentVersion.Version, "Stale rules confirmation.");
             _currentVersion = new RuleVersion(_currentVersion.Schema, _currentVersion.Version, true);
         }
     }

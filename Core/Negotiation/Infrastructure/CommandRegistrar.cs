@@ -14,20 +14,20 @@ public static class CommandRegistrar
         var registrations = new Dictionary<string, Func<object[], object>>(StringComparer.Ordinal);
         foreach (var type in types.Where(t => t.Name.EndsWith("Command", StringComparison.Ordinal)))
         {
-            if (!type.IsClass || type.IsAbstract || !typeof(ICommand).IsAssignableFrom(type))
-                throw new ArgumentException("Expected a concrete ICommand.");
+            NegotiationGuard.RejectArgument(!type.IsClass || type.IsAbstract || !typeof(ICommand).IsAssignableFrom(type),
+                "Expected a concrete ICommand.");
             var constructors = type.GetConstructors();
-            if (constructors.Length != 1) throw new ArgumentException("Expected one public constructor.");
+            NegotiationGuard.RejectArgument(constructors.Length != 1, "Expected one public constructor.");
             var parameters = constructors[0].GetParameters();
-            if (parameters.Length != 1 || !parameters[0].ParameterType.IsInterface)
-                throw new ArgumentException("Expected one interface parameter.");
+            NegotiationGuard.RejectArgument(parameters.Length != 1 || !parameters[0].ParameterType.IsInterface,
+                "Expected one interface parameter.");
             var key = "Rules.Commands." + type.Name[..^"Command".Length];
             var constructor = constructors[0];
             var role = parameters[0].ParameterType;
-            if (!registrations.TryAdd(key, args => args is [object source] && role.IsInstanceOfType(source)
+            NegotiationGuard.RejectArgument(!registrations.TryAdd(key, args => args is [object source] && role.IsInstanceOfType(source)
                 ? constructor.Invoke(args)
-                : throw new ArgumentException($"Expected one non-null {role.Name} argument.", nameof(args))))
-                throw new ArgumentException("Ambiguous command key: " + key);
+                : throw new ArgumentException($"Expected one non-null {role.Name} argument.", nameof(args))),
+                "Ambiguous command key: " + key);
         }
         new DependencyRegistrationCommand(registrations, rejectExisting: true).Execute();
     }

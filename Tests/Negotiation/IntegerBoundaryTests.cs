@@ -1,5 +1,8 @@
 using SpaceBattle.Lib.Negotiation.Schema;
 using SpaceBattle.Lib.Negotiation.Validation;
+using SpaceBattle.Lib;
+using SpaceBattle.Lib.Negotiation.Adapters;
+using SpaceBattle.Lib.Negotiation.Versioning;
 using Xunit;
 
 namespace SpaceBattle.Tests.Negotiation;
@@ -12,16 +15,75 @@ public sealed class IntegerBoundaryTests
             [new RuleDefinition("TotalTicks", RuleKind.Integer, Min: bound, Max: bound)];
     }
 
+    private static RuleSet Ticks(RuleValue value) => new RuleSetBuilder().With("TotalTicks", value).Build(1);
+
+    [Theory]
+    [InlineData(1000000000000000000L, 1e18)]
+    [InlineData(long.MinValue, -9223372036854775808d)]
+    [InlineData(0L, -0.0d)]
+    [InlineData(72057594037927936L, 72057594037927936d)]
+    public void SameIntegerAlwaysHasSameEncoding(long exact, double number)
+    {
+        var value = RuleValue.OfInteger(number);
+        Assert.Equal(exact, value.IntegerNumber);
+        Assert.Equal(Ticks(RuleValue.OfInteger(exact)).ToCanonicalText(), Ticks(value).ToCanonicalText());
+        var constructed = new RuleValue(RuleKind.Integer, number, false, new NumericRuleValueCodec(true));
+        Assert.Equal(exact, constructed.IntegerNumber);
+        Assert.Equal(value.ToString(), constructed.ToString());
+        Assert.Equal(exact, (value with { Number = number }).IntegerNumber);
+    }
+
+    [Fact]
+    public void SameRoundedDoubleDoesNotIdentifyDifferentRules()
+    {
+        using var fixture = new IocFixture();
+        new RulesSchemaModule(new Source(null)).Register();
+        new RulesValidationModule().Register();
+        new RuleVersioningModule().Register();
+        var first = Ticks(RuleValue.OfInteger(72057594037927936d));
+        var second = Ticks(RuleValue.OfInteger(72057594037927940L));
+        Assert.Equal("SpaceBattle.Rules/1;1:110:TotalTicks1:07:integer17:72057594037927936", first.ToCanonicalText());
+        Assert.Equal("SpaceBattle.Rules/1;1:110:TotalTicks1:07:integer17:72057594037927940", second.ToCanonicalText());
+        const string key = "Rules.Versioning.Manager";
+        var manager = IoC.Resolve<IRuleVersionManager>(key, second);
+        manager.Confirm(1);
+        Assert.Throws<InvalidOperationException>(() => IoC.Resolve<IRuleVersionManager>(key, first));
+        Assert.Same(second, manager.Current.Schema);
+        Assert.True(manager.Current.IsConfirmed);
+    }
+
+    [Theory]
+    [InlineData(101L, 10d)]
+    [InlineData(0L, 50d)]
+    [InlineData(10L, 2.5d)]
+    public void InconsistentCopyCannotReplaceSchemaOrLoseVotes(long exact, double number)
+    {
+        var schema = Ticks(RuleValue.OfInteger(1L));
+        var validator = new RangeValidator(new RuleCatalog(1, [new Source(null)]));
+        var agreement = new MultiPartyRuleAgreement(schema, validator, ["a", "b"]);
+        Assert.False(agreement.ConfirmByParticipant("a", 1));
+        Assert.Throws<ArgumentException>(() => agreement.UpdateSchema(Ticks(RuleValue.OfInteger(exact) with { Number = number })));
+        Assert.Same(schema, agreement.Current.Schema);
+        Assert.Equal(1, agreement.Current.Version);
+        Assert.True(agreement.ConfirmByParticipant("b", 1));
+        Assert.Equal(2.5, (RuleValue.OfNumber(1) with { Number = 2.5 }).Number);
+    }
+
     private static RuleSet Parse(string text) =>
         new RuleTextParser(new RuleCatalog(1, [new Source(null)])).Parse("TotalTicks=" + text).RuleSet!;
 
     [Theory]
     [InlineData(1e30)]
     [InlineData(-1e30)]
+    [InlineData(9223372036854775808d)]
+    [InlineData(2.5)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
     public void LegacyDoubleCannotExceedIntegerRange(double value)
     {
-        var range = new RangeValidator(new RuleCatalog(1, [new Source(null)]));
-        Assert.False(range.Validate(new RuleSetBuilder().With("TotalTicks", RuleValue.OfInteger(value)).Build(1)).IsValid);
+        Assert.Throws<ArgumentException>(() => RuleValue.OfInteger(value));
+        Assert.Throws<ArgumentException>(() => new RuleValue(RuleKind.Integer, value, false, new NumericRuleValueCodec(true)));
     }
 
     [Theory]
@@ -55,12 +117,16 @@ public sealed class IntegerBoundaryTests
     }
 
     [Theory]
-    [InlineData("9223372036854775807", long.MaxValue)]
-    [InlineData("-9223372036854775808", long.MinValue)]
-    public void PreservesEndpoints(string text, long number)
+    [InlineData("9223372036854775807", long.MaxValue, "SpaceBattle.Rules/1;1:110:TotalTicks1:07:integer19:9223372036854775807")]
+    [InlineData("-9223372036854775808", long.MinValue, "SpaceBattle.Rules/1;1:110:TotalTicks1:07:integer20:-9223372036854775808")]
+    public void PreservesEndpoints(string text, long number, string expected)
     {
         Assert.Equal(text, Parse(text).Values["TotalTicks"].ToString());
         Assert.Equal(text, RuleValue.OfInteger(number).ToString());
+        Assert.Equal(expected, Parse(text).ToCanonicalText());
+        Assert.Equal(expected, Ticks(RuleValue.OfInteger(number)).ToCanonicalText());
+        var adapter = new RuleSetAdapter(Parse(text));
+        Assert.Equal(number, Assert.IsType<RuleValue>(adapter.GetProperty("TotalTicks")).IntegerNumber);
     }
 
     [Theory]
@@ -69,6 +135,8 @@ public sealed class IntegerBoundaryTests
     [InlineData("10.0000000000000001")]
     [InlineData("3.5")]
     [InlineData("1e30")]
+    [InlineData("1e1")]
+    [InlineData("10\0")]
     public void RejectsNonInt64Text(string text)
     {
         var result = new RuleTextParser(new RuleCatalog(1, [new Source(null)])).Parse("TotalTicks=" + text);
