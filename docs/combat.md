@@ -33,6 +33,8 @@
 
 Обе фабрики хода разрешают Commands.CheckGameOver по интерфейсу IGameOverCheckCommand. Декоратор должен вернуть тот же свежий объект, который записан в журнал. Вложенные MacroCommand передают общий ITransactionContext каждому ITransactionalOperation. При отказе Publish журнал отменяет внешние эффекты таких шагов, включая расход боезапаса и запись снаряда. Обычные ICommand сами отвечают за внешние эффекты.
 
+Перед первым шагом хода `CombatTurnSession` запоминает прежнюю ссылку на `GameOverResult` в открытом журнале. Если недоверенный декоратор возвращает этот объект без записи или повторно записывает его, ход отклоняется до `Publish`. Здоровье и прежний исход сохраняются, наблюдатель не получает уведомления. Новый объект с теми же значениями допустим, если декоратор записал и вернул одну и ту же новую ссылку. [Проверка декоратора](../Tests/Combat/CombatTurnContractTests.cs).
+
 ## 5. Проверка
 
 Запустите `dotnet build SpaceBattle.sln --configuration Release -warnaserror`, затем `dotnet test ./Tests/SpaceBattle.Tests.csproj --configuration Release --no-build --collect:"XPlat Code Coverage" --results-directory ./coverage` и `python .github/scripts/check-coverage.py ./coverage`.

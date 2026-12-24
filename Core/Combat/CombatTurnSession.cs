@@ -9,13 +9,23 @@ public sealed class CombatTurnSession(TransactionalGameItem journal, IGameOverCh
 {
     public GameOverResult Execute(ICommand turn)
     {
+        GameOverResult? previous = null;
         GameOverResult result = null!;
-        journal.ExecuteInTransaction(new MacroCommand([turn, new ActionCommand(() =>
-        {
-            result = outcome.EvaluateAndStage();
-            if (!ReferenceEquals(result, journal.GetProperty(GameOverResult.PropertyName)))
-                throw new InvalidOperationException("The turn must stage its own game-over result.");
-        })]));
+        journal.ExecuteInTransaction(new MacroCommand([
+            new ActionCommand(() => previous = ReadPrevious()),
+            turn,
+            new ActionCommand(() =>
+            {
+                result = outcome.EvaluateAndStage();
+                CombatGuard.RequireFreshResult(result, previous, journal);
+            })
+        ]));
         return result;
+    }
+
+    private GameOverResult? ReadPrevious()
+    {
+        try { return journal.GetProperty(GameOverResult.PropertyName) as GameOverResult; }
+        catch (KeyNotFoundException) { return null; }
     }
 }

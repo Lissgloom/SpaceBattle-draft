@@ -118,6 +118,8 @@ public sealed class CombatTurnTests : IocFixture
             reached.Set();
             Assert.True(release.Wait(timeout));
         }
+        storage.Setup(x => x.GetProperty(GameOverResult.PropertyName))
+            .Returns(() => raw.GetProperty(GameOverResult.PropertyName));
         storage.Setup(x => x.Publish(Moq.It.IsAny<IReadOnlyDictionary<string, object>>()))
             .Callback<IReadOnlyDictionary<string, object>>(raw.Publish);
         var item = new TransactionalGameItem(storage.Object);

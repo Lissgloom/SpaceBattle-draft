@@ -77,6 +77,46 @@ public sealed class CombatTurnContractTests : IocFixture
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DecoratorCannotReturnPreviousOutcome(bool restage)
+    {
+        var previous = new GameOverResult(true, "A");
+        var raw = new GameItem(new Dictionary<string, object> { ["health"] = 10, ["outcome"] = previous });
+        var storage = new Mock<IAtomicGameItem>(MockBehavior.Strict);
+        storage.Setup(x => x.GetProperty(It.IsAny<string>())).Returns(raw.GetProperty);
+        storage.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback<IReadOnlyDictionary<string, object>>(raw.Publish);
+        var journal = new TransactionalGameItem(storage.Object);
+        var damage = new Mock<IDamageApplicable>();
+        damage.SetupGet(x => x.Health).Returns(() => (int)journal.GetProperty("health"));
+        damage.SetupGet(x => x.Damage).Returns(3);
+        damage.SetupSet(x => x.Health = It.IsAny<int>()).Callback<int>(h => journal.SetProperty("health", h));
+        var check = new Mock<IGameOverCheckCommand>(MockBehavior.Strict);
+        check.Setup(x => x.EvaluateAndStage()).Returns(() =>
+        {
+            Assert.Equal(7, journal.GetProperty("health"));
+            Assert.Equal(10, raw.GetProperty("health"));
+            if (restage) journal.SetProperty("outcome", previous);
+            return previous;
+        });
+        var observer = new Mock<IGameOverObserver>();
+        new RegisterIoCDependencyCombatCommand().Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Adapters.IDamageApplicable", _ => damage.Object).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.DisableEntity", _ => new EmptyCommand()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Commands.CheckGameOver", _ => new Decorator(check.Object)).Execute();
+        var turn = IoC.Resolve<ICommand>("Commands.Combat.Turn", journal, observer.Object);
+        var failure = Record.Exception(turn.Execute);
+        Assert.Equal(10, raw.GetProperty("health"));
+        Assert.IsType<InvalidOperationException>(failure);
+        Assert.Equal(10, journal.GetProperty("health"));
+        Assert.Same(previous, raw.GetProperty("outcome"));
+        check.Verify(x => x.EvaluateAndStage(), Times.Once);
+        storage.Verify(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()), Times.Never);
+        observer.VerifyNoOtherCalls();
+    }
+
     private sealed class Decorator(IGameOverCheckCommand inner) : IGameOverCheckCommand
     {
         public GameOverResult? Result { get; private set; }

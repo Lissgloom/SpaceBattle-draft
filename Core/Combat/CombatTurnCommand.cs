@@ -23,7 +23,7 @@ public sealed class CombatTurnCommand : ICommand
     public void Execute()
     {
         var steps = _context.Steps;
-        if (steps.Count == 0) throw new ArgumentException("Combat turn plan must not be empty.", nameof(steps));
+        CombatGuard.RequireSteps(steps);
         var turn = new MacroCommand(steps);
         var observer = _context.Observer;
         var result = _context.Session.Execute(turn);
