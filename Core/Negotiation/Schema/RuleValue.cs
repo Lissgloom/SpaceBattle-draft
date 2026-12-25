@@ -4,9 +4,17 @@ public readonly record struct RuleValue(RuleKind Kind, double Number, bool Flag,
     private readonly double _number = Number;
     public RuleKind Kind { get; } = Kind;
     public long? IntegerNumber { get; private init; } = ExactInteger(Kind, Number);
+
+    public RuleValue(RuleKind Kind, long Number, bool Flag, IRuleValueCodec Codec, string Text = "")
+        : this(Kind, 0d, Flag, Codec, Text)
+    {
+        _number = Number;
+        if (Kind == RuleKind.Integer) IntegerNumber = Number;
+    }
+
     public double Number
     {
-        get => (double?)IntegerNumber ?? _number;
+        get => _number;
         init
         {
             NegotiationGuard.RejectArgument(IntegerNumber is long exact && value != (double)exact,
@@ -27,11 +35,21 @@ public readonly record struct RuleValue(RuleKind Kind, double Number, bool Flag,
     public static RuleValue OfInteger(long value) => FromInteger(value, new IntegerRuleValueCodec());
 
     internal static RuleValue FromInteger(long value, IRuleValueCodec codec) =>
-        new(RuleKind.Integer, 0, false, codec) { IntegerNumber = value };
+        new(RuleKind.Integer, value, false, codec);
 
-    internal void RequireCodec(string name)
+    internal void EnsureCanonicalizable(string name)
     {
-        NegotiationGuard.RejectArgument(Codec is null, $"Rule '{name}' has no value codec.", nameof(name));
+        ArgumentException Invalid(Exception? cause = null) =>
+            new($"Rule '{name}' cannot be written in canonical form.", nameof(name), cause);
+        if (Codec is null || !Enum.IsDefined(Kind) ||
+            Kind == RuleKind.Integer && (IntegerNumber is not long exact || Number != (double)exact))
+            throw Invalid();
+        try
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(Codec.TypeId);
+            ArgumentNullException.ThrowIfNull(Codec.Format(this));
+        }
+        catch (Exception error) { throw Invalid(error); }
     }
 
     public static RuleValue OfNumber(double value) => new(RuleKind.Number, value, false, new RealRuleValueCodec());

@@ -18,6 +18,51 @@ public sealed class IntegerBoundaryTests
     private static RuleSet Ticks(RuleValue value) => new RuleSetBuilder().With("TotalTicks", value).Build(1);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PartialIntegerCannotEnterSnapshot(bool fractional)
+    {
+        var value = default(RuleValue) with { Codec = RuleValue.OfInteger(1L).Codec };
+        if (fractional) value = value with { Number = 1.5 };
+        RejectValue(value);
+    }
+
+    [Theory]
+    [InlineData(RuleKind.Number)]
+    [InlineData(RuleKind.Boolean)]
+    [InlineData(RuleKind.Custom)]
+    [InlineData((RuleKind)99)]
+    public void IntegerFormatterRequiresAnExactValue(RuleKind kind) =>
+        RejectValue(new RuleValue(kind, 1d, false, new NumericRuleValueCodec(true)));
+
+    private static void RejectValue(RuleValue value)
+    {
+        Assert.Contains("TotalTicks", Assert.Throws<ArgumentException>(() => Ticks(value)).Message);
+        Assert.Contains("TotalTicks", Assert.Throws<ArgumentException>(() =>
+            new RuleSet(1, [new("TotalTicks", value)])).Message);
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    [InlineData(9007199254740993L)]
+    public void PositionalConstructorPreservesInt64(long exact)
+    {
+        var value = new RuleValue(RuleKind.Integer, exact, false, new NumericRuleValueCodec(true));
+        Assert.Equal(exact, value.IntegerNumber);
+        Assert.Equal(Ticks(RuleValue.OfInteger(exact)).ToCanonicalText(), Ticks(value).ToCanonicalText());
+    }
+
+    [Fact]
+    public void CodecDiagnosticIdentifiesBothCodecs()
+    {
+        var validator = new KnownRulesValidator(new RuleCatalog(1, [new Source(null)]));
+        var rules = Ticks(new RuleValue(RuleKind.Integer, 1L, false, new BooleanRuleValueCodec()));
+        Assert.Equal("Rule 'TotalTicks' has codec 'boolean', expected 'integer'",
+            Assert.Single(validator.Validate(rules).Errors));
+    }
+
+    [Theory]
     [InlineData(1000000000000000000L, 1e18)]
     [InlineData(long.MinValue, -9223372036854775808d)]
     [InlineData(0L, -0.0d)]

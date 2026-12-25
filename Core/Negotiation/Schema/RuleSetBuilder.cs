@@ -11,7 +11,7 @@ public sealed class RuleSetBuilder
     {
         NegotiationGuard.RejectArgument(string.IsNullOrWhiteSpace(key), "Key must not be empty", nameof(key));
 
-        value.RequireCodec(key);
+        value.EnsureCanonicalizable(key);
         _values[key] = value;
         return this;
     }
