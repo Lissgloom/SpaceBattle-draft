@@ -35,7 +35,7 @@ public sealed class WebSocketMessageHandler
                 MessagingGuard.RejectPayload(string.IsNullOrWhiteSpace(message.GameId) || string.IsNullOrWhiteSpace(message.AgentId) ||
                     message.Generation < 0 || string.IsNullOrWhiteSpace(message.CommandKey) || message.Arguments is null,
                     "Required action fields are missing or invalid.");
-                var result = _context.Coordinator.Handle(message);
+                var result = _context.Coordinator.Handle(message, MessageHandlingResult.RejectedByCoordinator);
                 Report(result);
             }
         }

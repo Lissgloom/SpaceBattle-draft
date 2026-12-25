@@ -5,7 +5,7 @@ public sealed class MigrationHandoffCoordinator : IDiagnosticAgentTurnCoordinato
     private readonly object _gate = new();
     private readonly AgentMigrationBuffer _oldRoute;
     private readonly IAgentTurnCoordinator _destination;
-    private IAgentTurnCoordinator _activeRoute;
+    private bool _switched;
 
     public MigrationHandoffCoordinator(IAgentTurnCoordinator source, IAgentTurnCoordinator destination,
         int capacity, TimeSpan ttl, TimeProvider clock)
@@ -13,7 +13,6 @@ public sealed class MigrationHandoffCoordinator : IDiagnosticAgentTurnCoordinato
         ArgumentNullException.ThrowIfNull(destination);
         _oldRoute = new AgentMigrationBuffer(source, capacity);
         _oldRoute.BeginMigration(ttl, clock);
-        _activeRoute = _oldRoute;
         _destination = destination;
     }
 
@@ -21,16 +20,23 @@ public sealed class MigrationHandoffCoordinator : IDiagnosticAgentTurnCoordinato
 
     public MessageHandlingResult Handle(AgentActionMessage message)
     {
-        lock (_gate) return _activeRoute.Handle(message);
+        ArgumentNullException.ThrowIfNull(message);
+        var snapshot = message.Snapshot();
+        lock (_gate) return _switched ? _destination.Handle(snapshot) : _oldRoute.HandleSnapshot(snapshot);
     }
 
     public int CompleteMigration()
     {
+        MessagingGuard.EnsureState(CompleteMigration(out var accepted), "Replay destination unavailable.");
+        return accepted;
+    }
+
+    public bool CompleteMigration(out int accepted)
+    {
         lock (_gate)
         {
-            int accepted = _oldRoute.CompleteMigration(_destination);
-            _activeRoute = _destination;
-            return accepted;
+            _switched = _oldRoute.CompleteMigration(_destination, out accepted);
+            return _switched;
         }
     }
 }

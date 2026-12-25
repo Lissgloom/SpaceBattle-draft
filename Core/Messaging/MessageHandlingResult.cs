@@ -9,7 +9,8 @@ public enum MessageHandlingResult
     RejectedQuarantineClosed,
     RejectedInvalidPayload,
     RejectedUnauthorized,
-    RejectedByCoordinator
+    RejectedByCoordinator,
+    RejectedTemporarily
 }
 
 public interface IDiagnosticAgentTurnCoordinator : IAgentTurnCoordinator

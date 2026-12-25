@@ -7,6 +7,110 @@ namespace SpaceBattle.Tests;
 public sealed class MigrationQuarantineTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReentrantSnapshotUsesCurrentRouteAndCapacity(bool complete)
+    {
+        var delivered = new List<long>();
+        var receiver = new Recipient(message => { delivered.Add(message.Generation); return true; });
+        var buffer = new AgentMigrationBuffer(receiver, 1);
+        buffer.BeginMigration();
+        var arguments = new Moq.Mock<IReadOnlyDictionary<string, JsonElement>>();
+        arguments.Setup(x => x.Count).Returns(1);
+        arguments.Setup(x => x.GetEnumerator()).Returns(() =>
+        {
+            if (complete) Assert.Equal(0, buffer.CompleteMigration(receiver));
+            else Assert.True(buffer.Accept(Packet(2)));
+            return Packet(1).Arguments.GetEnumerator();
+        });
+        var result = buffer.Handle(Packet(1) with { Arguments = arguments.Object });
+        Assert.Equal(complete ? MessageHandlingResult.Accepted : MessageHandlingResult.RejectedBufferFull, result);
+        if (!complete) Assert.Equal(1, buffer.CompleteMigration(receiver));
+        Assert.Equal(complete ? 1 : 2, Assert.Single(delivered));
+    }
+
+    [Theory]
+    [InlineData("b", "Forbidden")]
+    [InlineData("foreign", "Step")]
+    [InlineData("b", " ")]
+    public void InvalidHeadCannotBlockTrustedHandoff(string agent, string key)
+    {
+        var state = new GameGenerationState();
+        state.Advance("game", 1);
+        var queue = new Receiver();
+        var destination = new AgentTurnCoordinator(state, new TrustedAgentActionRouter("game", "b", state, queue,
+            new Dictionary<string, Func<AgentActionMessage, ICommand>> { ["Step"] = _ => new EmptyCommand() }));
+        var clock = new ManualClock();
+        var handoff = new MigrationHandoffCoordinator(new Recipient(_ => false), destination, 3, TimeSpan.FromTicks(5), clock);
+        Assert.True(handoff.Accept(Packet(1) with { AgentId = agent, CommandKey = key }));
+        Assert.True(handoff.Accept(Packet(1)));
+        Assert.True(handoff.Accept(Packet(1)));
+        clock.Ticks = 10;
+        Assert.Equal(1, handoff.CompleteMigration());
+        Assert.Single(queue.Commands);
+        state.Advance("game", 2);
+        Assert.True(handoff.Accept(Packet(2)));
+        Assert.Equal(2, queue.Commands.Count);
+    }
+
+    [Fact]
+    public async Task BarrierKeepsTemporarilyRejectedHead()
+    {
+        var ready = false;
+        var deliveries = 0;
+        var barrier = new AgentResponseBarrier("game", 1, ["b"], TimeSpan.FromSeconds(10),
+            TimeProvider.System, new Scope(), new EmptyCommand());
+        var destination = new BarrierTurnCoordinator(new Recipient(_ =>
+        {
+            if (!ready) return false;
+            deliveries++;
+            return true;
+        }), barrier);
+        var buffer = new AgentMigrationBuffer(destination, 2);
+        buffer.BeginMigration();
+        Assert.True(buffer.Accept(Packet(1) with { GameId = "other" }));
+        Assert.True(buffer.Accept(Packet(1)));
+        Assert.Throws<InvalidOperationException>(() => buffer.CompleteMigration(destination));
+        Assert.False(buffer.CompleteMigration(destination, out var count));
+        Assert.Equal(0, count);
+        Assert.False(barrier.Completion.IsCompleted);
+        ready = true;
+        Assert.Equal(1, buffer.CompleteMigration(destination));
+        Assert.Equal(1, deliveries);
+        Assert.True(await barrier.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void HandoffRetainsHeadOnTransportFailure()
+    {
+        var clock = new ManualClock();
+        var delivered = new List<long>();
+        var faults = new Queue<Exception>([new IOException(), new TimeoutException(),
+            new System.Net.Http.HttpRequestException(), new InvalidOperationException(), new FormatException()]);
+        var target = new Recipient(message =>
+        {
+            if (message.Generation == 2 && faults.TryDequeue(out var failure)) throw failure;
+            delivered.Add(message.Generation);
+            return true;
+        });
+        var handoff = new MigrationHandoffCoordinator(target, target, 3, TimeSpan.FromTicks(5), clock);
+        foreach (var generation in new long[] { 1, 2, 3 }) Assert.True(handoff.Accept(Packet(generation)));
+        clock.Ticks = 10;
+        Assert.False(handoff.CompleteMigration(out var count));
+        Assert.Equal(1, count);
+        while (faults.Count > 1)
+        {
+            Assert.False(handoff.CompleteMigration(out count));
+            Assert.Equal(0, count);
+        }
+        Assert.Throws<FormatException>(() => handoff.CompleteMigration(out _));
+        Assert.Equal([1L], delivered);
+        Assert.True(handoff.CompleteMigration(out count));
+        Assert.Equal(2, count);
+        Assert.Equal([1L, 2L, 3L], delivered);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void HandoffPublishesOnlyAfterReplayResumesAtFailedHead(bool backpressure)

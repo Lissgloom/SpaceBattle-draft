@@ -23,7 +23,7 @@ public sealed class BarrierTurnCoordinator : IDiagnosticAgentTurnCoordinator
         var accepted = false;
         try
         {
-            var result = _destination.Handle(message);
+            var result = _destination.Handle(message, MessageHandlingResult.RejectedTemporarily);
             accepted = result == MessageHandlingResult.Accepted;
             return result;
         }

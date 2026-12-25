@@ -44,10 +44,21 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
     public MessageHandlingResult Handle(AgentActionMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        lock (_gate) return _state.Handle(message);
+        return HandleSnapshot(message.Snapshot());
+    }
+
+    internal MessageHandlingResult HandleSnapshot(AgentActionMessage snapshot)
+    {
+        lock (_gate) return _state.Handle(snapshot);
     }
 
     public int CompleteMigration(IAgentTurnCoordinator destination)
+    {
+        MessagingGuard.EnsureState(CompleteMigration(destination, out var accepted), "Replay destination unavailable.");
+        return accepted;
+    }
+
+    public bool CompleteMigration(IAgentTurnCoordinator destination, out int accepted)
     {
         ArgumentNullException.ThrowIfNull(destination);
         lock (_gate)
@@ -59,10 +70,10 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
             {
                 migration.RequireReady();
                 _state = new Closed();
-                var accepted = migration.Replay(destination);
+                if (!migration.Replay(destination, out accepted)) return false;
                 _state = migration.Finish(destination);
                 _migration = null;
-                return accepted;
+                return true;
             }
             finally { _isCompleting = false; }
         }
@@ -91,8 +102,8 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
         public MessageHandlingResult Handle(AgentActionMessage message)
         {
             if (windowIsOpen?.Invoke() == false) return MessageHandlingResult.RejectedQuarantineClosed;
-            if (_pending.Count == capacity) return MessageHandlingResult.RejectedBufferFull;
-            _pending.Enqueue(message.Snapshot());
+            if (_pending.Count >= capacity) return MessageHandlingResult.RejectedBufferFull;
+            _pending.Enqueue(message);
             return MessageHandlingResult.Accepted;
         }
 
@@ -101,19 +112,30 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
 
         public IState Finish(IAgentTurnCoordinator destination) => finish(destination);
 
-        public int Replay(IAgentTurnCoordinator destination)
+        public bool Replay(IAgentTurnCoordinator destination, out int accepted)
         {
-            int accepted = 0;
+            accepted = 0;
             while (_pending.TryPeek(out var message))
             {
-                var result = destination.Handle(message);
+                var result = Deliver(destination, message);
+                if (result is MessageHandlingResult.RejectedBufferFull or MessageHandlingResult.RejectedQuarantineClosed
+                    or MessageHandlingResult.RejectedTemporarily) return false;
                 if (result == MessageHandlingResult.Accepted) accepted++;
-                if (result is MessageHandlingResult.RejectedBufferFull or MessageHandlingResult.RejectedQuarantineClosed ||
-                    result == MessageHandlingResult.RejectedByCoordinator && destination is not IDiagnosticAgentTurnCoordinator)
-                    throw new InvalidOperationException($"Replay could not reach its destination: {result}.");
                 _pending.Dequeue();
             }
-            return accepted;
+            return true;
+        }
+
+        private static MessageHandlingResult Deliver(IAgentTurnCoordinator destination, AgentActionMessage message)
+        {
+            try { return destination.Handle(message); }
+            catch (UnauthorizedAccessException) { return MessageHandlingResult.RejectedUnauthorized; }
+            catch (ArgumentException) { return MessageHandlingResult.RejectedInvalidPayload; }
+            catch (Exception error) when (error is IOException or TimeoutException or System.Net.Http.HttpRequestException
+                or InvalidOperationException)
+            {
+                return MessageHandlingResult.RejectedTemporarily;
+            }
         }
     }
 }
