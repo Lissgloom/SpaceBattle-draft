@@ -49,6 +49,14 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
 
     internal MessageHandlingResult HandleSnapshot(AgentActionMessage snapshot)
     {
+        Func<bool>? windowIsOpen;
+        lock (_gate)
+        {
+            windowIsOpen = (_state as Buffering)?.WindowIsOpen;
+            if (windowIsOpen is null) return _state.Handle(snapshot);
+        }
+
+        if (!windowIsOpen()) return MessageHandlingResult.RejectedQuarantineClosed;
         lock (_gate) return _state.Handle(snapshot);
     }
 
@@ -98,17 +106,17 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
         Func<bool>? windowIsOpen = null) : IState
     {
         private readonly Queue<AgentActionMessage> _pending = new();
+        public Func<bool>? WindowIsOpen { get; } = windowIsOpen;
 
         public MessageHandlingResult Handle(AgentActionMessage message)
         {
-            if (windowIsOpen?.Invoke() == false) return MessageHandlingResult.RejectedQuarantineClosed;
             if (_pending.Count >= capacity) return MessageHandlingResult.RejectedBufferFull;
             _pending.Enqueue(message);
             return MessageHandlingResult.Accepted;
         }
 
         public void RequireReady() =>
-            MessagingGuard.EnsureState(windowIsOpen?.Invoke() != true, "The quarantine window is still open.");
+            MessagingGuard.EnsureState(WindowIsOpen?.Invoke() != true, "The quarantine window is still open.");
 
         public IState Finish(IAgentTurnCoordinator destination) => finish(destination);
 
@@ -132,7 +140,7 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
             catch (UnauthorizedAccessException) { return MessageHandlingResult.RejectedUnauthorized; }
             catch (ArgumentException) { return MessageHandlingResult.RejectedInvalidPayload; }
             catch (Exception error) when (error is IOException or TimeoutException or System.Net.Http.HttpRequestException
-                or InvalidOperationException)
+                or System.Net.Sockets.SocketException or System.Net.WebSockets.WebSocketException or InvalidOperationException)
             {
                 return MessageHandlingResult.RejectedTemporarily;
             }

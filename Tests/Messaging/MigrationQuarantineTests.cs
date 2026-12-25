@@ -6,6 +6,53 @@ namespace SpaceBattle.Tests;
 
 public sealed class MigrationQuarantineTests
 {
+    [Fact]
+    public void ReentrantClockCannotEnqueueAfterQuarantineCloses()
+    {
+        var clock = new ManualClock();
+        var delivered = new List<long>();
+        var receiver = new Recipient(message => { delivered.Add(message.Generation); return true; });
+        var buffer = new AgentMigrationBuffer(receiver, 1);
+        buffer.BeginMigration(TimeSpan.FromTicks(10), clock);
+        clock.Ticks = 19;
+        clock.OnNextRead = () =>
+        {
+            clock.Ticks = 20;
+            Assert.Equal(0, buffer.CompleteMigration(receiver));
+        };
+
+        Assert.Equal(MessageHandlingResult.RejectedQuarantineClosed, buffer.Handle(Packet(1)));
+        Assert.Equal(20, clock.Ticks);
+        Assert.Empty(delivered);
+        Assert.Throws<InvalidOperationException>(() => buffer.CompleteMigration(receiver));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NetworkFailureRetainsHeadForOneOrderedRetry(bool webSocket)
+    {
+        Exception failure = webSocket ? new System.Net.WebSockets.WebSocketException() : new System.Net.Sockets.SocketException();
+        var attempts = new List<string>();
+        var delivered = new List<string>();
+        var receiver = new Recipient(message =>
+        {
+            attempts.Add(message.AgentId);
+            if (attempts.Count == 1) throw failure;
+            delivered.Add(message.AgentId);
+            return true;
+        });
+        var buffer = Prepare(receiver);
+
+        Assert.False(buffer.CompleteMigration(receiver, out var accepted));
+        Assert.Equal(0, accepted);
+        Assert.Empty(delivered);
+        Assert.True(buffer.CompleteMigration(receiver, out accepted));
+        Assert.Equal(2, accepted);
+        Assert.Equal(["A", "A", "B"], attempts);
+        Assert.Equal(["A", "B"], delivered);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -281,8 +328,16 @@ public sealed class MigrationQuarantineTests
     private sealed class ManualClock : TimeProvider
     {
         public long Ticks { get; set; }
+        public Action? OnNextRead { get; set; }
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Ticks;
+        public override long GetTimestamp()
+        {
+            var timestamp = Ticks;
+            var callback = OnNextRead;
+            OnNextRead = null;
+            callback?.Invoke();
+            return timestamp;
+        }
     }
     private sealed class Receiver : ICommandReceiver
     {
