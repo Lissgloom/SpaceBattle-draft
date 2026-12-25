@@ -7,6 +7,7 @@ public sealed class StorageGameSession
     private readonly object _gate = new();
     private readonly Queue<PendingEntry> _pending = new();
     private readonly Dictionary<Guid, StorageCommandLink> _links = new();
+    private readonly HashSet<Guid> _activeLinks = [];
     private readonly IStorageProfile _profile;
     private readonly string _profileId;
     private List<IStorageQueueReference>? _decodingReferences;
@@ -78,8 +79,11 @@ public sealed class StorageGameSession
         {
             _state.RequireOwner();
             var entry = Prepare(descriptor);
+            var previous = _state;
+            _state = new StorageSessionState.Blocked("The queue is frozen during command decoding.");
             try { InvokeCallback(() => { Decode(entry); return true; }); }
             catch { _links.Remove(entry.Descriptor.Id); throw; }
+            finally { _state = previous; }
             _pending.Enqueue(entry);
         }
     }
@@ -104,12 +108,14 @@ public sealed class StorageGameSession
 
     private void Stage(StorageCommandDescriptor descriptor) => _pending.Enqueue(Prepare(descriptor));
 
-    private void ExecuteLinked(ICommand command)
+    private void ExecuteLinked(Guid commandId, ICommand command)
     {
         lock (_gate)
         {
             _state.RequireExclusive("Cannot execute a link during transfer.");
-            InvokeCallback(() => { command.Execute(); return true; });
+            StorageGuard.RejectState(!_activeLinks.Add(commandId), "Cyclic command link execution detected");
+            try { InvokeCallback(() => { command.Execute(); return true; }); }
+            finally { _activeLinks.Remove(commandId); }
         }
     }
 
@@ -182,8 +188,8 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            _state.RequireOwner();
             CheckSnapshotBoundary();
+            _state.RequireOwner();
             return Capture(out _);
         }
     }
@@ -195,8 +201,8 @@ public sealed class StorageGameSession
         int prefix;
         lock (_gate)
         {
-            _state.RequireOwner();
             CheckSnapshotBoundary();
+            _state.RequireOwner();
             _state.RequireExclusive("Transfer is already in progress.");
             snapshot = Capture(out prefix);
             _state = new StorageSessionState.Migrating();

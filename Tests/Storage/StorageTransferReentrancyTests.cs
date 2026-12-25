@@ -11,6 +11,64 @@ public sealed class StorageTransferReentrancyTests : IocFixture, IStorageProfile
     private readonly List<Guid> _executed = new();
     private static Scope Parent => IoC.Resolve<Scope>("Scopes.Current");
 
+    [Fact]
+    public void FailedDecodeCannotExposeAnUncommittedEntry()
+    {
+        var session = Create();
+        var first = Entry();
+        var next = Entry();
+        session.Enqueue(first);
+        var nested = Entry();
+        Exception? refusal = null;
+        _decode = () =>
+        {
+            _decode = null;
+            refusal = Record.Exception(() => session.Enqueue(nested));
+            Assert.Throws<InvalidOperationException>(() => session.TryExecuteNext());
+            Assert.Throws<InvalidOperationException>(() => session.Save());
+            Assert.Throws<InvalidOperationException>(() => session.Transfer(restore => restore(Parent)));
+            throw new FormatException("bad entry");
+        };
+        Assert.Throws<FormatException>(() => session.Enqueue(next));
+        Assert.IsType<InvalidOperationException>(refusal);
+        Assert.Equal(first.Id, Assert.Single(JsonSerializer.Deserialize<StorageSnapshot>(session.Save())!.Pending).Id);
+        session.Enqueue(next);
+        session.Enqueue(nested);
+        Drain(session, first, next, nested);
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("publish")]
+    [InlineData("update")]
+    [InlineData("remove")]
+    [InlineData("transaction")]
+    public void PublicationRejectsReentrantWritesAndRollsBack(string operation)
+    {
+        var store = new InMemoryGameRepository();
+        var old = new GameItem();
+        store.Save("old", old);
+        Action write = operation switch
+        {
+            "save" => () => store.Save("other", new GameItem()),
+            "publish" => () => store.SaveAndPublish("other", new GameItem(), () => { }),
+            "update" => () => store.Update("new", new GameItem()),
+            "remove" => () => store.Remove("new"),
+            _ => () => store.RunIndexTransaction(() => { })
+        };
+        Exception? failure = null;
+        Assert.Throws<FormatException>(() => store.SaveAndPublish("new", new GameItem(), () =>
+        {
+            failure = Record.Exception(write);
+            throw new FormatException("publish failed");
+        }));
+        Assert.IsType<InvalidOperationException>(failure);
+        Assert.Same(old, Assert.Single(store.CaptureIndex()).Value);
+        var replacement = new GameItem();
+        store.SaveAndPublish("new", replacement, () => { });
+        Assert.Same(replacement, store.Retrieve("new"));
+    }
+
     public StorageTransferReentrancyTests()
     {
         IoC.Resolve<ICommand>("IoC.Register", "Storage.Profiles.test", _ => this).Execute();

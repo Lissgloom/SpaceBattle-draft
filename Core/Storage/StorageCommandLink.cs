@@ -12,9 +12,9 @@ internal interface IStorageLinkCodec
 
 public sealed class StorageCommandLink : ICommand, IStorageQueueReference
 {
-    private readonly Action<ICommand> _execute;
+    private readonly Action<Guid, ICommand> _execute;
 
-    internal StorageCommandLink(Guid id, Action<ICommand> execute)
+    internal StorageCommandLink(Guid id, Action<Guid, ICommand> execute)
     {
         Id = id;
         _execute = execute;
@@ -26,7 +26,7 @@ public sealed class StorageCommandLink : ICommand, IStorageQueueReference
         StorageGuard.RejectState(!ReferenceEquals(pending.GetValueOrDefault(Id), this),
             $"Command link {Id} does not refer to an entry in the saved FIFO.");
 
-    public void Execute() => _execute(Target ?? throw new InvalidOperationException("Command has not been restored."));
+    public void Execute() => _execute(Id, Target ?? throw new InvalidOperationException("Command has not been restored."));
 }
 
 public sealed class StorageDetachedCommandReference;

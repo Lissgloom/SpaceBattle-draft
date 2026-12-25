@@ -3,6 +3,10 @@ namespace SpaceBattle.Lib;
 public class InMemoryGameRepository : IGameRepository
 {
     private readonly object _gate = new();
+    private bool _isPublishing;
+
+    private void RequireWritable() =>
+        StorageGuard.RejectState(_isPublishing, "The repository cannot change during publication.");
     private Dictionary<string, IGameItem> _items = new(StringComparer.Ordinal);
 
     public void Save(string entityId, IGameItem entity)
@@ -10,7 +14,11 @@ public class InMemoryGameRepository : IGameRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
         ArgumentNullException.ThrowIfNull(entity);
 
-        lock (_gate) _items.Add(entityId, entity);
+        lock (_gate)
+        {
+            RequireWritable();
+            _items.Add(entityId, entity);
+        }
     }
 
     public void SaveAndPublish(string entityId, IGameItem entity, Action publish)
@@ -19,8 +27,10 @@ public class InMemoryGameRepository : IGameRepository
         lock (_gate)
         {
             Save(entityId, entity);
+            _isPublishing = true;
             try { publish(); }
             catch { _items.Remove(entityId); throw; }
+            finally { _isPublishing = false; }
         }
     }
 
@@ -30,6 +40,7 @@ public class InMemoryGameRepository : IGameRepository
         ArgumentNullException.ThrowIfNull(entity);
         lock (_gate)
         {
+            RequireWritable();
             StorageGuard.RequireEntity(_items.ContainsKey(entityId), entityId);
             _items[entityId] = entity;
         }
@@ -45,6 +56,7 @@ public class InMemoryGameRepository : IGameRepository
         ArgumentNullException.ThrowIfNull(operation);
         lock (_gate)
         {
+            RequireWritable();
             var before = new Dictionary<string, IGameItem>(_items);
             try { operation(); }
             catch { _items = before; throw; }
@@ -56,6 +68,7 @@ public class InMemoryGameRepository : IGameRepository
         ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
         lock (_gate)
         {
+            RequireWritable();
             StorageGuard.RequireEntity(_items.Remove(entityId), entityId);
         }
     }
