@@ -12,6 +12,7 @@
 | `DisableEntityCommand`, `IEntityDisableContext` | Команда и роль | Деактивируют цель при нулевом здоровье. |
 | `DisableOnImpactCommand`, `IFatalImpactTarget` | Команда и роль | Деактивируют цель независимо от здоровья. |
 | `CheckGameOverCommand`, `IGameOverCheckable` | Команда и роль | По различным активным флотилиям определяют и сохраняют исход. |
+| `IGameOverCheckCommand` | Контракт проверки исхода | `EvaluateAndStage()` записывает свежий `GameOverResult` в журнал и возвращает ту же ссылку. Оба вида хода проверяют её до `Publish`. |
 | `GameOverResult`, `IGameOverObserver` | Снимок и контракт | Представляют исход хода и способ его передачи. |
 | `CombatTurnCommand`, `ICombatTurnContext` | Координатор и контракт | Передают план в `ICombatTurnSession` и уведомляют после commit. |
 | `CombatTurnSession` | Сессия хода | Завершает план обязательным расчётом исхода в журнале. |

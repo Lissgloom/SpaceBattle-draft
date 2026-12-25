@@ -12,13 +12,7 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
             ["Commands.Combat.FatalImpact"] = CreateFatalImpact,
             ["Commands.Combat.Turn"] = args =>
             {
-                var observer = args switch
-                {
-                    [TransactionalGameItem] => null,
-                    [TransactionalGameItem, IGameOverObserver receiver] => receiver,
-                    _ => throw new ArgumentException("Commands.Combat.Turn expects a transactional item and an optional game-over observer.", nameof(args))
-                };
-                var item = (TransactionalGameItem)args[0];
+                var (item, observer) = ParseTurn(args, "Commands.Combat.Turn");
                 return new CombatTurnCommand(new TurnContext(item,
                 [
                     IoC.Resolve<ICommand>("Commands.ApplyDamage", item),
@@ -30,18 +24,19 @@ public sealed class RegisterIoCDependencyCombatCommand : ICommand
 
     private static ICommand CreateFatalImpact(object[] args)
     {
-        var observer = args switch
-        {
-            [TransactionalGameItem] => null,
-            [TransactionalGameItem, IGameOverObserver receiver] => receiver,
-            _ => throw new ArgumentException("Fatal impact expects a transactional item and an optional observer.", nameof(args))
-        };
-        var item = (TransactionalGameItem)args[0];
+        var (item, observer) = ParseTurn(args, "Commands.Combat.FatalImpact");
         return new CombatTurnCommand(new TurnContext(item,
         [
             new DisableOnImpactCommand(IoC.Resolve<IFatalImpactTarget>("Adapters.IFatalImpactTarget", item))
         ], observer));
     }
+
+    private static (TransactionalGameItem, IGameOverObserver?) ParseTurn(object[] args, string key) => args switch
+    {
+        [TransactionalGameItem item] => (item, null),
+        [TransactionalGameItem item, IGameOverObserver observer] => (item, observer),
+        _ => throw new ArgumentException($"{key} expects a transactional item and an optional game-over observer.", nameof(args))
+    };
 
     private static object Target(object[] args, string key) => args is [{ } target]
         ? target : throw new ArgumentException($"{key} expects one non-null target.", nameof(args));

@@ -9,7 +9,12 @@ internal static class CombatGuard
 
     public static void RequireFreshResult(GameOverResult result, GameOverResult? previous, IReadOnlyGameItem journal)
     {
-        if (ReferenceEquals(result, previous) || !ReferenceEquals(result, journal.GetProperty(GameOverResult.PropertyName)))
-            throw new InvalidOperationException("The turn must stage its own game-over result.");
+        const string message = "Combat turn did not stage a fresh game-over result.";
+        try
+        {
+            if (ReferenceEquals(result, previous) || !ReferenceEquals(result, journal.GetProperty(GameOverResult.PropertyName)))
+                throw new InvalidOperationException(message);
+        }
+        catch (KeyNotFoundException error) { throw new InvalidOperationException(message, error); }
     }
 }
