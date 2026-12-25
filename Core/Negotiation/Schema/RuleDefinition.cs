@@ -1,0 +1,12 @@
+namespace SpaceBattle.Lib.Negotiation.Schema;
+public sealed record RuleDefinition(string Key, RuleKind Kind, bool Required = true,
+    double? Min = null, double? Max = null, IRuleValueCodec? Codec = null)
+{
+    public IRuleValueCodec ValueCodec => Codec ?? Kind switch
+    {
+        RuleKind.Number => new RealRuleValueCodec(),
+        RuleKind.Integer => new IntegerRuleValueCodec(),
+        RuleKind.Boolean => new BooleanRuleValueCodec(),
+        _ => throw new InvalidOperationException("A custom kind requires a codec.")
+    };
+}
