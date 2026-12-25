@@ -6,6 +6,53 @@ namespace SpaceBattle.Tests;
 
 public sealed class NestedBuildTests : IocFixture
 {
+    [Fact]
+    public void StoreResolutionCannotRedirectTheContextBeforePublish()
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var store = new InMemorySessionEntityStore();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Repository.Create", _ => store).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", _ => Mock.Of<ICommandContainer>()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.WrapReceiver", _ => Mock.Of<ICommandReceiver>()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Redirect", args =>
+            IoC.Resolve<ICommand>("IoC.Register", "GameBuilder.Repository", _ =>
+            {
+                ((IGameSessionContext)args[0]).Repository = new InMemorySessionEntityStore();
+                return store;
+            })).Execute();
+        var builder = IoC.Resolve<IGameSessionBuilder>("Game.Session.Builder.Default").AddStep("Redirect");
+        Assert.Throws<InvalidOperationException>(() => builder.Build(new("session",
+            [new("entity", new Dictionary<string, object>())], new Dictionary<string, string[]>(), 10)));
+        Assert.Throws<KeyNotFoundException>(() => store.Retrieve("entity"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PopulationRequiresInitializedStorage(bool standalone)
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var store = new InMemorySessionEntityStore();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Repository.Create", _ => store).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.CreateCommandQueue", _ => Mock.Of<ICommandContainer>()).Execute();
+        IoC.Resolve<ICommand>("IoC.Register", "Game.Session.WrapReceiver", _ => Mock.Of<ICommandReceiver>()).Execute();
+        var plan = new GameSessionBlueprint("session", [new("entity", new Dictionary<string, object>())],
+            new Dictionary<string, string[]>(), 10);
+        const string populate = "Game.Session.Build.PopulateEntities";
+        if (standalone)
+        {
+            var context = IoC.Resolve<IGameSessionContext>("Game.Session.Context.Create", plan);
+            var stage = IoC.Resolve<ICommand>(populate, context);
+            Assert.Throws<InvalidOperationException>(stage.Execute);
+        }
+        else
+        {
+            var builder = new CommandDrivenGameSessionBuilder().AddStep(populate).AddStep("Game.Session.Build.InitStorage");
+            Assert.Throws<InvalidOperationException>(() => builder.Build(plan));
+        }
+        Assert.Throws<KeyNotFoundException>(() => store.Retrieve("entity"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

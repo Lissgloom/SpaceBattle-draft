@@ -6,6 +6,22 @@ namespace SpaceBattle.Tests;
 public class BuilderBoundaryTests : IocFixture
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DepthLimitIncludesAlreadyValidatedSubtrees(bool leavesFirst)
+    {
+        GameSessionBlueprint Chain(int count)
+        {
+            var keys = Enumerable.Range(1, count);
+            var specs = (leavesFirst ? keys.Reverse() : keys).ToDictionary(i => $"Specs.{i}",
+                i => i < count ? new[] { $"Macro.{i + 1}" } : ["Move", "Move"]);
+            return new GameSessionBlueprint("id", [], specs, 10);
+        }
+        Assert.Equal(64, Chain(64).MacroSpecs.Count);
+        Assert.Throws<ArgumentException>(() => Chain(65));
+    }
+
+    [Theory]
     [InlineData("IoC.Register")][InlineData("Scopes.New")][InlineData("Engine.Loop.Container")]
     [InlineData("GameBuilder.Repository")][InlineData("Commands.Move")][InlineData("Specs.")]
     public void RejectsReservedOrEmptySpec(string key) => Assert.Throws<ArgumentException>(() =>

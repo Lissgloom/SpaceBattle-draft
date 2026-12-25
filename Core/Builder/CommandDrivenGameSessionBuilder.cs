@@ -29,7 +29,8 @@ public sealed class CommandDrivenGameSessionBuilder : IGameSessionBuilder
                             TransactionCoordinator.Apply(command, build))).ToArray();
                         IoC.Resolve<ICommand>("GameBuilder.Commands.Macro", (object)stages).Execute();
                         result = new GameSessionResult(context);
-                        build.Publish(result.Repository, IoC.Resolve<ISessionEntityStore>("GameBuilder.Repository"));
+                        var registered = IoC.Resolve<ISessionEntityStore>("GameBuilder.Repository");
+                        build.Publish(result.Repository, registered, context.Repository);
                     }
                     finally { writer = new DirectSessionEntityBatchWriter(); }
                 })]).Execute();

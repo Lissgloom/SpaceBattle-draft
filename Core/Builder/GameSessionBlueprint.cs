@@ -42,24 +42,31 @@ public sealed class GameSessionBlueprint
             foreach (var step in copy) ArgumentException.ThrowIfNullOrWhiteSpace(step);
             specs.Add(key, Array.AsReadOnly(copy));
         }
-        ValidateCycles(specs);
+        ValidateMacros(specs);
         this.MacroSpecs = new System.Collections.ObjectModel.ReadOnlyDictionary<string, IReadOnlyList<string>>(specs);
     }
 
-    private static void ValidateCycles(IReadOnlyDictionary<string, IReadOnlyList<string>> specs)
+    private static void ValidateMacros(IReadOnlyDictionary<string, IReadOnlyList<string>> specs)
     {
+        const int maxDepth = 64;
         var path = new HashSet<string>(StringComparer.Ordinal);
-        var complete = new HashSet<string>(StringComparer.Ordinal);
+        var heights = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var name in specs.Keys) Visit(name);
 
-        void Visit(string key)
+        int Visit(string key)
         {
-            if (complete.Contains(key) || !specs.TryGetValue(key, out var steps)) return;
+            if (!specs.TryGetValue(key, out var steps)) return 0;
+            if (heights.TryGetValue(key, out var height)) return height;
+            BuilderGuard.RejectArgument(path.Count >= maxDepth, $"Macro depth exceeds {maxDepth}.");
             BuilderGuard.RejectArgument(!path.Add(key), $"Recursive macro specification: {key}.");
+            height = 1;
             foreach (var step in steps)
-                if (step.StartsWith("Macro.", StringComparison.Ordinal)) Visit("Specs." + step[6..]);
+                if (step.StartsWith("Macro.", StringComparison.Ordinal))
+                    height = Math.Max(height, 1 + Visit("Specs." + step[6..]));
             path.Remove(key);
-            complete.Add(key);
+            BuilderGuard.RejectArgument(height > maxDepth, $"Macro depth exceeds {maxDepth}.");
+            heights.Add(key, height);
+            return height;
         }
     }
 
