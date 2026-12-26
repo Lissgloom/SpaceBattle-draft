@@ -113,6 +113,79 @@ public class FuelMovementContractTests : IocFixture
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Boundary7_NoWriteOnRejectedStore(bool failingTail)
+    {
+        var (raw, storage, _) = SetupMotion(false, 5);
+        var rejection = new InvalidOperationException("Publish rejected");
+        storage.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>())).Throws(rejection);
+        var move = IoC.Resolve<ICommand>("Macro.MoveWithFuel", storage.Object);
+        Assert.Same(rejection, Assert.Throws<InvalidOperationException>(move.Execute));
+        AssertUnchanged();
+
+        var steps = DirectSteps(storage.Object);
+        var last = new Mock<ITransactionalOperation>();
+        last.Setup(x => x.Apply(It.IsAny<ITransactionContext>())).Throws(new ApplicationException("Unexpected tail"));
+        if (failingTail) steps.Add(last.Object);
+        var direct = IoC.Resolve<ICommand>("Commands.TransactionalMacro", steps);
+        Assert.Throws<InvalidOperationException>(direct.Execute);
+        last.Verify(x => x.Apply(It.IsAny<ITransactionContext>()), Times.Never);
+        AssertUnchanged();
+
+        void AssertUnchanged()
+        {
+            Assert.Equal(8, raw.GetProperty("Fuel"));
+            Assert.Equal(new Point(4, 5), raw.GetProperty("Position"));
+            storage.Verify(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+            storage.Verify(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()), Times.Once);
+        }
+    }
+
+    [Theory]
+    [InlineData("Fuel.Transaction.Check")]
+    [InlineData("Fuel.Transaction.Burn")]
+    [InlineData("Fuel.Transaction.Move")]
+    public void DirectAtomicStepRequiresJournal(string key)
+    {
+        var (_, storage, _) = SetupMotion(true, 5);
+        var step = IoC.Resolve<ITransactionalOperation>(key, storage.Object);
+        var error = Assert.Throws<InvalidOperationException>(new TransactionalMacroCommand([step]).Execute);
+        Assert.Contains("TransactionalGameItem", error.Message);
+        storage.Verify(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        storage.Verify(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()), Times.Never);
+    }
+
+    [Fact]
+    public void DirectStepsPublishTogetherInsideSharedJournal()
+    {
+        var (raw, storage, item) = SetupMotion(false, 5);
+        storage.Setup(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()))
+            .Callback<IReadOnlyDictionary<string, object>>(raw.Publish);
+        item.ExecuteInTransaction(IoC.Resolve<ICommand>("Commands.TransactionalMacro", DirectSteps(item)));
+        Assert.Equal(5, raw.GetProperty("Fuel"));
+        Assert.Equal(new Point(4, 15), raw.GetProperty("Position"));
+        storage.Verify(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        storage.Verify(x => x.Publish(It.IsAny<IReadOnlyDictionary<string, object>>()), Times.Once);
+    }
+
+    private static List<ITransactionalOperation> DirectSteps(IGameItem item) =>
+        IoC.Resolve<string[]>("Specs.MoveWithFuel").Select(key => IoC.Resolve<ITransactionalOperation>(key, item)).ToList();
+
+    [Theory]
+    [InlineData("Commands.CheckFuel")]
+    [InlineData("Commands.BurnFuel")]
+    public void NegativeConsumptionNamesTheInvalidParameter(string key)
+    {
+        var (raw, storage, _) = SetupMotion(false, 5);
+        raw.SetProperty("FuelConsumption", -1);
+        var command = IoC.Resolve<ICommand>(key, storage.Object);
+        Assert.Throws<ArgumentOutOfRangeException>("Consumption", command.Execute);
+        storage.Verify(x => x.SetProperty(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("Fuel.Transaction.Check")]
     [InlineData("Fuel.Transaction.Burn")]
     [InlineData("Fuel.Transaction.Move")]
     public void DirectStepRequiresOpenJournal(string key)

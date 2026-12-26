@@ -22,7 +22,7 @@ public sealed class RegisterIoCDependencyFuelCommand : ICommand
             {
                 var target = FuelGuard.Target(args, "Fuel.Transaction.Check");
                 var command = IoC.Resolve<ICommand>("Commands.CheckFuel", target);
-                return new MoveWithFuelOperation(transaction => TransactionCoordinator.Apply(command, transaction));
+                return FuelTargetPlan.For(target).Step(command);
             },
             ["Fuel.Transaction.Burn"] = args =>
             {

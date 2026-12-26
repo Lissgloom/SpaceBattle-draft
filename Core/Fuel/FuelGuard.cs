@@ -5,7 +5,7 @@ internal static class FuelGuard
     public static void CheckConsumption(int fuel, int consumption)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(fuel, "Fuel");
-        ArgumentOutOfRangeException.ThrowIfNegative(consumption, "Fuel");
+        ArgumentOutOfRangeException.ThrowIfNegative(consumption, "Consumption");
         EnsureState(fuel >= consumption, "Insufficient fuel.");
     }
 
