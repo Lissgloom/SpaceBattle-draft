@@ -100,7 +100,7 @@ public sealed class StorageGameSession
         StorageGuard.RejectArgument(descriptor.Id == Guid.Empty, "The FIFO ID cannot be empty.", nameof(descriptor));
         StorageGuard.RejectArgument(descriptor.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null,
             "The FIFO payload is required.", nameof(descriptor));
-        var copy = descriptor with { Payload = descriptor.Payload.Clone() };
+        var copy = descriptor with { Payload = StorageSnapshot.CopyPayload(descriptor.Payload) };
         var link = new StorageCommandLink(copy.Id, ExecuteLinked);
         _links.Add(copy.Id, link);
         return new PendingEntry(copy, link);
@@ -177,9 +177,11 @@ public sealed class StorageGameSession
     {
         lock (_gate)
         {
-            if (!_state.CanExecute() || !_pending.TryDequeue(out var entry)) return false;
-            _links.Remove(entry.Descriptor.Id);
-            entry.Command.Execute();
+            if (!_state.CanExecute() || !_pending.TryPeek(out var head)) return false;
+            StorageGuard.RejectState(_activeLinks.Contains(head.Descriptor.Id), "Cyclic command link execution detected");
+            _pending.Dequeue();
+            _links.Remove(head.Descriptor.Id);
+            head.Command.Execute();
             return true;
         }
     }
@@ -302,7 +304,8 @@ public sealed class StorageGameSession
         IReadOnlyDictionary<Guid, StorageCommandLink> savedLinks)
     {
         (value as IStorageQueueReference)?.RequireMembership(savedLinks);
-        return ValueCodec(codec).Encode(InMemoryGameRepository.ValueForEncoding(value), items);
+        var payload = ValueCodec(codec).Encode(InMemoryGameRepository.ValueForEncoding(value), items);
+        return StorageSnapshot.CopyPayload(payload);
     }
 
     private sealed record PendingEntry(StorageCommandDescriptor Descriptor, StorageCommandLink Command)

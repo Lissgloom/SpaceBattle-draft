@@ -16,6 +16,12 @@ public sealed record StorageSnapshot(string Profile, [property: JsonRequired] lo
     [JsonRequired]
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
+    internal static JsonElement CopyPayload(JsonElement payload)
+    {
+        try { return JsonElement.Parse(payload.GetRawText(), new JsonDocumentOptions { AllowDuplicateProperties = false }); }
+        catch (JsonException error) { throw new FormatException("Invalid storage payload JSON.", error); }
+    }
+
     internal static StorageSnapshot Read(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
