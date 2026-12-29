@@ -69,6 +69,8 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
     public bool CompleteMigration(IAgentTurnCoordinator destination, out int accepted)
     {
         ArgumentNullException.ThrowIfNull(destination);
+        for (var next = destination as AgentMigrationBuffer; next is not null; next = Volatile.Read(ref next._state).Next)
+            if (ReferenceEquals(next, this)) throw new ArgumentException("Cyclic migration route.", nameof(destination));
         lock (_gate)
         {
             MessagingGuard.EnsureState(!_isCompleting, "Migration replay is already in progress.");
@@ -89,11 +91,13 @@ public sealed class AgentMigrationBuffer : IDiagnosticAgentTurnCoordinator
 
     private interface IState
     {
+        AgentMigrationBuffer? Next => null;
         MessageHandlingResult Handle(AgentActionMessage message);
     }
 
     private sealed class Forwarding(IAgentTurnCoordinator destination) : IState
     {
+        public AgentMigrationBuffer? Next => destination as AgentMigrationBuffer;
         public MessageHandlingResult Handle(AgentActionMessage message) => destination.Handle(message);
     }
 

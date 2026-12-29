@@ -43,17 +43,25 @@ public sealed class WebSocketMessageHandler
         catch (UnauthorizedAccessException ex)
         {
             Report(MessageHandlingResult.RejectedUnauthorized);
-            _context.Socket.Abort();
-            _context.Disconnected(ex);
+            Disconnect(ex, abort: true);
         }
         catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException)
         {
             Report(MessageHandlingResult.RejectedInvalidPayload);
-            _context.Socket.Abort();
-            _context.Disconnected(ex);
+            Disconnect(ex, abort: true);
         }
-        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException or IOException or ObjectDisposedException) { _context.Disconnected(ex); }
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException or IOException or ObjectDisposedException) { Disconnect(ex, abort: false); }
         finally { _receiveGate.Release(); }
+    }
+
+    private void Disconnect(Exception original, bool abort)
+    {
+        try
+        {
+            if (abort) _context.Socket.Abort();
+            _context.Disconnected(original);
+        }
+        catch (Exception cleanup) { throw new AggregateException(original, cleanup); }
     }
 
     private void Report(MessageHandlingResult result)
