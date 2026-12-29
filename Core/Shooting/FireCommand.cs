@@ -40,9 +40,10 @@ public class FireCommand : ICommand, ITransactionalOperation
             throw new NotSupportedException("Transactional fire requires a reversible initializer.");
         publisher.Initialize(position, velocity, direction);
         try { transaction.OnRollback(publisher.Withdraw); }
-        catch
+        catch (Exception original)
         {
-            publisher.Withdraw();
+            try { publisher.Withdraw(); }
+            catch (Exception cleanup) { throw new AggregateException(original, cleanup); }
             throw;
         }
     }

@@ -6,6 +6,21 @@ namespace SpaceBattle.Tests;
 
 public sealed class ShotTransactionTests : IocFixture
 {
+    [Fact]
+    public void WithdrawalFailureKeepsRegistrationError()
+    {
+        var closed = new InvalidOperationException("closed");
+        var cleanup = new IOException("withdraw");
+        var context = new Mock<ITransactionContext>();
+        context.Setup(x => x.OnRollback(It.IsAny<Action>())).Throws(closed);
+        var projectile = new Mock<ICompensableProjectileInitializer>();
+        projectile.Setup(x => x.Withdraw()).Throws(cleanup);
+        var shooter = Mock.Of<IShootable>(s => s.Position == new Point(1) && s.Velocity == new Vector(2)
+            && s.Direction == new Angle(3) && s.Projectile == projectile.Object);
+        var failure = Assert.Throws<AggregateException>(() => new FireCommand(shooter).Apply(context.Object));
+        Assert.Equal([closed, cleanup], failure.InnerExceptions);
+    }
+
     [Theory]
     [InlineData("publish")]
     [InlineData("step")]
