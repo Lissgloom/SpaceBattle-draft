@@ -37,10 +37,14 @@ public class StartCommand : ICommand
             receiver.Receive(queued);
             _startable.ActiveCommand = injectable;
         }
-        catch
+        catch (Exception original)
         {
-            injectable.Deactivate();
-            ClearCurrent();
+            try
+            {
+                injectable.Deactivate();
+                ClearCurrent();
+            }
+            catch (Exception cleanup) { throw new AggregateException(original, cleanup); }
             throw;
         }
     }

@@ -11,6 +11,8 @@ public class CommandInjectableCommand : ICommand, ICommandInjectable
     public void Inject(ICommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
+        for (var next = command as CommandInjectableCommand; next is not null; next = Volatile.Read(ref next._state).Next)
+            if (ReferenceEquals(next, this)) throw new ArgumentException("A proxy cannot target itself.", nameof(command));
         lock (_gate) Volatile.Write(ref _state, _state.Inject(command));
     }
 
@@ -24,6 +26,7 @@ public class CommandInjectableCommand : ICommand, ICommandInjectable
     private abstract class State
     {
         public virtual State Inject(ICommand command) => new Active(command);
+        public virtual CommandInjectableCommand? Next => null;
         public virtual bool Targets(ICommand command) => false;
         public abstract void Execute();
     }
@@ -35,6 +38,7 @@ public class CommandInjectableCommand : ICommand, ICommandInjectable
 
     private sealed class Active(ICommand target) : State
     {
+        public override CommandInjectableCommand? Next => target as CommandInjectableCommand;
         public override bool Targets(ICommand command) => ReferenceEquals(target, command);
         public override void Execute() => target.Execute();
     }

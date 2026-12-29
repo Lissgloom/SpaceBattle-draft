@@ -7,6 +7,17 @@ namespace SpaceBattle.Tests;
 public class CommandInjectableCommandTests
 {
     [Fact]
+    public void SelfInjectionPreservesPriorTarget()
+    {
+        var proxy = new CommandInjectableCommand();
+        var prior = new Mock<ICommand>();
+        proxy.Inject(prior.Object);
+        Assert.Throws<ArgumentException>(() => proxy.Inject(proxy));
+        proxy.Execute();
+        prior.Verify(x => x.Execute(), Times.Once);
+    }
+
+    [Fact]
     public void Inject_ShouldThrow_WhenCommandIsNull()
     {
         var injectable = new CommandInjectableCommand();

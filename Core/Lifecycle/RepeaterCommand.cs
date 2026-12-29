@@ -19,6 +19,7 @@ public sealed class RepeaterCommand : ICommand, IQueuedLifecycle
     void IQueuedLifecycle.Bind(ICommand entry, Action complete)
     {
         LifecycleGuard.RequireSameProxy(_entry, entry, "The repeater must schedule the same proxy.");
+        ArgumentNullException.ThrowIfNull(complete);
         _complete = complete;
     }
 
@@ -47,6 +48,7 @@ public sealed class RepeaterCommand : ICommand, IQueuedLifecycle
         }
 
         var scheduled = false;
+        Exception? failure = null;
         try
         {
             if (run) _step.Execute();
@@ -56,6 +58,11 @@ public sealed class RepeaterCommand : ICommand, IQueuedLifecycle
                 scheduled = true;
             }
         }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
         finally
         {
             lock (_gate)
@@ -63,7 +70,8 @@ public sealed class RepeaterCommand : ICommand, IQueuedLifecycle
                 if (!scheduled) _entry.Deactivate();
                 _inFlight = false;
             }
-            if (!scheduled) _complete();
+            try { if (!scheduled) _complete(); }
+            catch (Exception cleanup) when (failure is not null) { throw new AggregateException(failure, cleanup); }
         }
     }
 }
