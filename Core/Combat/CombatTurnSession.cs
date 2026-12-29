@@ -5,19 +5,30 @@ public interface ICombatTurnSession
     GameOverResult Execute(ICommand turn);
 }
 
-public sealed class CombatTurnSession(TransactionalGameItem journal, IGameOverCheckCommand outcome) : ICombatTurnSession
+public sealed class CombatTurnSession : ICombatTurnSession
 {
+    private readonly TransactionalGameItem _journal;
+    private readonly IGameOverCheckCommand _outcome;
+
+    public CombatTurnSession(TransactionalGameItem journal, IGameOverCheckCommand outcome)
+    {
+        ArgumentNullException.ThrowIfNull(journal);
+        ArgumentNullException.ThrowIfNull(outcome);
+        _journal = journal;
+        _outcome = outcome;
+    }
+
     public GameOverResult Execute(ICommand turn)
     {
         GameOverResult? previous = null;
         GameOverResult result = null!;
-        journal.ExecuteInTransaction(new MacroCommand([
+        _journal.ExecuteInTransaction(new MacroCommand([
             new ActionCommand(() => previous = ReadPrevious()),
             turn,
             new ActionCommand(() =>
             {
-                result = outcome.EvaluateAndStage();
-                CombatGuard.RequireFreshResult(result, previous, journal);
+                result = _outcome.EvaluateAndStage();
+                CombatGuard.RequireFreshResult(result, previous, _journal);
             })
         ]));
         return result;
@@ -25,7 +36,7 @@ public sealed class CombatTurnSession(TransactionalGameItem journal, IGameOverCh
 
     private GameOverResult? ReadPrevious()
     {
-        try { return journal.GetProperty(GameOverResult.PropertyName) as GameOverResult; }
+        try { return _journal.GetProperty(GameOverResult.PropertyName) as GameOverResult; }
         catch (KeyNotFoundException) { return null; }
     }
 }

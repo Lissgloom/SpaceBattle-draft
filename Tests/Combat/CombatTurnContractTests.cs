@@ -7,6 +7,14 @@ namespace SpaceBattle.Tests;
 public sealed class CombatTurnContractTests : IocFixture
 {
     [Fact]
+    public void TurnRequiresBothDependenciesBeforeExecution()
+    {
+        var journal = new TransactionalGameItem(new GameItem());
+        Assert.Throws<ArgumentNullException>(() => new CombatTurnSession(journal, null!));
+        Assert.Throws<ArgumentNullException>(() => new CombatTurnSession(null!, Mock.Of<IGameOverCheckCommand>()));
+    }
+
+    [Fact]
     public void NegativeHealthNamesTheRejectedProperty()
     {
         var target = Mock.Of<IDamageApplicable>(item => item.Health == -1 && item.Damage == 3);
