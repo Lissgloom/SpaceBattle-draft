@@ -6,6 +6,41 @@ namespace SpaceBattle.Tests;
 
 public sealed class NestedBuildTests : IocFixture
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CaughtPopulateFailureDiscardsOnlyFailedBatch(bool retry)
+    {
+        new RegisterIoCDependencyGameSessionBuilderCommand().Execute();
+        var old = new GameItem();
+        var data = new Dictionary<string, IGameItem> { ["old"] = old };
+        var writes = 0;
+        var store = new DelegateSessionEntityStore((id, item) => { writes++; data[id] = item; },
+            id => data.Remove(id), id => data[id]);
+        void Register(string key, Func<object[], object> create) =>
+            IoC.Resolve<ICommand>("IoC.Register", key, create).Execute();
+        Register("Game.Repository.Create", _ => store);
+        Register("Game.Session.CreateCommandQueue", _ => Mock.Of<ICommandContainer>());
+        Register("Game.Session.WrapReceiver", _ => Mock.Of<ICommandReceiver>());
+        var failure = new Mock<ITransactionalOperation>();
+        var error = new InvalidOperationException("abort");
+        failure.Setup(x => x.Apply(It.IsAny<ITransactionContext>())).Throws(error);
+        const string populate = "Game.Session.Build.PopulateEntities";
+        Register("TryPopulate", args => new ActionCommand(() =>
+        {
+            var stage = IoC.Resolve<ITransactionalOperation>(populate, args);
+            var nested = new TransactionalMacroCommand([stage, failure.Object]);
+            Assert.Same(error, Assert.Throws<InvalidOperationException>(nested.Execute));
+        }));
+        var builder = new CommandDrivenGameSessionBuilder().AddStep("Game.Session.Build.InitStorage").AddStep("TryPopulate");
+        if (retry) builder.AddStep(populate);
+        builder.Build(new("session", [new("new", new Dictionary<string, object>())], new Dictionary<string, string[]>(), 10));
+        Assert.Same(old, store.Retrieve("old"));
+        if (retry) Assert.NotNull(store.Retrieve("new"));
+        else Assert.Throws<KeyNotFoundException>(() => store.Retrieve("new"));
+        Assert.Equal(retry ? 1 : 0, writes);
+    }
+
     [Fact]
     public void StoreResolutionCannotRedirectTheContextBeforePublish()
     {

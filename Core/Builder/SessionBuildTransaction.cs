@@ -12,6 +12,13 @@ internal sealed class SessionBuildTransaction(ITransactionContext transaction) :
     {
         BuilderGuard.RejectState(_store is not null && !ReferenceEquals(_store, store),
             "One build cannot atomically publish to multiple entity stores.");
+        var previous = _store;
+        var start = _entities.Count;
+        context.OnRollback(() =>
+        {
+            _entities.RemoveRange(start, entities.Count);
+            _store = previous;
+        });
         _store = BuilderGuard.RequireStore(store);
         _entities.AddRange(entities);
     }
