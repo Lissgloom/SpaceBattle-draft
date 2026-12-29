@@ -150,7 +150,8 @@ public sealed class StorageGameSession
         {
             var descriptor = entry.Descriptor;
             entry.Command.Target = IoC.Resolve<IStorageCommandCodec>("Storage.Commands." + descriptor.Codec)
-                .Decode(descriptor.Payload, Repository);
+                .Decode(descriptor.Payload, Repository)
+                ?? throw new InvalidDataException("The storage codec returned no command.");
         }
         finally { _decodingReferences = previous; }
     }
@@ -218,7 +219,9 @@ public sealed class StorageGameSession
             {
                 StorageGuard.RejectState(!accepting || destination is not null,
                     "Only one destination may be prepared during transfer.");
-                return destination = RestoreStaged(snapshot, parent);
+                accepting = false;
+                try { return destination = RestoreStaged(snapshot, parent); }
+                finally { accepting = true; }
             }
         }
 
