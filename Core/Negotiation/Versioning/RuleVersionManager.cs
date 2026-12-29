@@ -33,6 +33,20 @@ public sealed class RuleVersionManager : IRuleVersionManager, IRuleStartAdmissio
             finally { _inCallback = false; }
         }
     }
+    internal void RequireEquivalent(RuleSet requested)
+    {
+        lock (_gate)
+        {
+            EnsureMutationAllowed();
+            _inCallback = true;
+            try
+            {
+                NegotiationGuard.RejectState(_currentVersion.Schema.ToCanonicalText() != requested.ToCanonicalText(),
+                    "Different rules require Rules.Session.Create or a separate game Scope.");
+            }
+            finally { _inCallback = false; }
+        }
+    }
     internal void EnsureMutationAllowed()
     {
         NegotiationGuard.RejectState(_inCallback, "Cannot mutate rules during validation or activation.");

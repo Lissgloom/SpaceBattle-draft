@@ -39,6 +39,7 @@ public readonly record struct RuleValue(RuleKind Kind, double Number, bool Flag,
 
     internal void EnsureCanonicalizable(string name)
     {
+        NegotiationGuard.RejectArgument(name == "SchemaVersion", "SchemaVersion is reserved.", nameof(name));
         ArgumentException Invalid(Exception? cause = null) =>
             new($"Rule '{name}' cannot be written in canonical form.", nameof(name), cause);
         if (Codec is null || !Enum.IsDefined(Kind) ||
@@ -47,6 +48,7 @@ public readonly record struct RuleValue(RuleKind Kind, double Number, bool Flag,
         try
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(Codec.TypeId);
+            RuleDefinition.RequireCompatible(Kind, Codec.TypeId, name);
             ArgumentNullException.ThrowIfNull(Codec.Format(this));
         }
         catch (Exception error) { throw Invalid(error); }
@@ -55,5 +57,5 @@ public readonly record struct RuleValue(RuleKind Kind, double Number, bool Flag,
     public static RuleValue OfNumber(double value) => new(RuleKind.Number, value, false, new RealRuleValueCodec());
     public static RuleValue OfInteger(double value) => new(RuleKind.Integer, value, false, new IntegerRuleValueCodec());
     public static RuleValue OfBoolean(bool value) => new(RuleKind.Boolean, 0, value, new BooleanRuleValueCodec());
-    public override string ToString() => Codec.Format(this);
+    public override string ToString() => Codec?.Format(this) ?? string.Empty;
 }

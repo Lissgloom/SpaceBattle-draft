@@ -37,9 +37,7 @@ public sealed class RuleVersioningModule : IRulesModule
                     }
                     existing = manager;
                 }
-                var requested = (RuleSet)args[0];
-                NegotiationGuard.RejectState(existing.Current.Schema.ToCanonicalText() != requested.ToCanonicalText(),
-                    "Different rules require Rules.Session.Create or a separate game Scope.");
+                existing.RequireEquivalent((RuleSet)args[0]);
                 return existing;
             },
             ["Rules.Versioning.StartAdmission"] = RuleModuleFactory.NoArguments(RequireManager),

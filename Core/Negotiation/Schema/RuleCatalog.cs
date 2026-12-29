@@ -24,6 +24,7 @@ public sealed class RuleCatalog : IRuleCatalog
             ArgumentNullException.ThrowIfNull(definition);
             NegotiationGuard.RejectState(!Enum.IsDefined(definition.Kind), "Unknown rule kind.");
             var codec = definition.ValueCodec;
+            RuleDefinition.RequireCompatible(definition.Kind, codec.TypeId, definition.Key);
             NegotiationGuard.RejectState(string.IsNullOrWhiteSpace(codec.TypeId), "Empty codec ID.");
             NegotiationGuard.RejectState(definition.Min is { } min && !double.IsFinite(min), "Invalid minimum.");
             NegotiationGuard.RejectState(definition.Max is { } max && !double.IsFinite(max), "Invalid maximum.");
