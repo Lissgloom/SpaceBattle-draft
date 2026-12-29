@@ -52,6 +52,20 @@ internal abstract class FuelTargetPlan
         public override ICommand Build(object target, Func<object, ICommand> create) =>
             new StagedFuelMacroCommand(item, create(target), shared: true);
 
+        public override ITransactionalOperation Step<T>(ICommand command, Func<T> read, Action<T> write) =>
+            new MoveWithFuelOperation(transaction =>
+            {
+                item.RequireWritableTransaction();
+                var previous = read();
+                transaction.OnRollback(() =>
+                {
+                    try { item.RequireWritableTransaction(); }
+                    catch (InvalidOperationException) { return; }
+                    write(previous);
+                });
+                TransactionCoordinator.Apply(command, transaction);
+            });
+
         public override ITransactionalOperation Step(ICommand command) =>
             new MoveWithFuelOperation(transaction =>
             {
